@@ -117,6 +117,18 @@ namespace UISample.Common.Editor
                 BackPivot = new Vector2(0f, 1f),
                 BackOffset = new Vector2(24f, -24f),
                 ShowOnMainHub = true
+            },
+            new SampleSceneEntry
+            {
+                ScenePath = "Assets/Scenes/TitleLogoScene.unity",
+                SceneName = "TitleLogoScene",
+                Title = "타이틀 2D 스켈레톤",
+                Subtitle = "TitleLogoScene - 반응형 BG & 스트레치 본 애니메이션",
+                AccentColor = Hex("#3A7CA5"),
+                BackAnchor = new Vector2(0f, 1f),
+                BackPivot = new Vector2(0f, 1f),
+                BackOffset = new Vector2(24f, -24f),
+                ShowOnMainHub = true
             }
         };
 
@@ -323,8 +335,8 @@ namespace UISample.Common.Editor
             var grid = gridGo.AddComponent<GridLayoutGroup>();
             grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
             grid.constraintCount = 2;
-            grid.cellSize = new Vector2(760f, 185f);
-            grid.spacing = new Vector2(32f, 24f);
+            grid.cellSize = new Vector2(760f, 172f);
+            grid.spacing = new Vector2(32f, 20f);
             grid.childAlignment = TextAnchor.UpperCenter;
 
             var buttons = new List<Button>();
