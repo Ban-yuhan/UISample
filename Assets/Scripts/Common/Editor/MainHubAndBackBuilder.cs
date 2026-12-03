@@ -129,6 +129,18 @@ namespace UISample.Common.Editor
                 BackPivot = new Vector2(0f, 1f),
                 BackOffset = new Vector2(24f, -24f),
                 ShowOnMainHub = true
+            },
+            new SampleSceneEntry
+            {
+                ScenePath = "Assets/Scenes/TitleDeliveryScene.unity",
+                SceneName = "TitleDeliveryScene",
+                Title = "택배왔송 타이틀 로고",
+                Subtitle = "TitleDeliveryScene - 레이어 분할 DOTween 인트로",
+                AccentColor = Hex("#B4520E"),
+                BackAnchor = new Vector2(0f, 1f),
+                BackPivot = new Vector2(0f, 1f),
+                BackOffset = new Vector2(24f, -24f),
+                ShowOnMainHub = true
             }
         };
 

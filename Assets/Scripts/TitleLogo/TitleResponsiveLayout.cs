@@ -8,7 +8,9 @@ namespace UISample.TitleLogo
     /// Switches between horizontal and vertical title backgrounds using Aspect Envelope (Cover)
     /// scaling, tracks orientation via <see cref="_isHorizontal"/>, and manages SetActive +
     /// scale presets for both segmented and single-image 2D character skeletons.
+    /// Runs in edit mode too (against the Game view size) so the editor shows exactly what Play shows.
     /// </summary>
+    [ExecuteAlways]
     public sealed class TitleResponsiveLayout : MonoBehaviour
     {
         private const string SegmentedModeLabel = "분할 스켈레톤 (Segmented)";
@@ -46,7 +48,10 @@ namespace UISample.TitleLogo
         private void Awake()
         {
             ResolveCamera();
-            BindModeToggleButton();
+            if (Application.isPlaying)
+            {
+                BindModeToggleButton();
+            }
             ApplyCharacterMode();
             ApplyLayout();
         }
@@ -56,6 +61,45 @@ namespace UISample.TitleLogo
             ApplyCharacterMode();
             ApplyLayout();
         }
+
+        private void OnEnable()
+        {
+#if UNITY_EDITOR
+            // Update() only runs on scene changes in edit mode; poll so Game view resizes apply immediately.
+            if (!Application.isPlaying)
+            {
+                UnityEditor.EditorApplication.update -= EditorTick;
+                UnityEditor.EditorApplication.update += EditorTick;
+            }
+#endif
+            _hasAppliedLayout = false;
+        }
+
+        private void OnDisable()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.update -= EditorTick;
+#endif
+        }
+
+#if UNITY_EDITOR
+        private void OnValidate()
+        {
+            // Preset values edited in the inspector are re-applied on the next tick
+            // (SetActive is not allowed inside OnValidate).
+            _hasAppliedLayout = false;
+        }
+
+        private void EditorTick()
+        {
+            if (this == null || Application.isPlaying)
+            {
+                UnityEditor.EditorApplication.update -= EditorTick;
+                return;
+            }
+            RefreshIfNeeded();
+        }
+#endif
 
         private void OnDestroy()
         {
@@ -67,14 +111,34 @@ namespace UISample.TitleLogo
 
         private void Update()
         {
-            int width = Mathf.Max(1, Screen.width);
-            int height = Mathf.Max(1, Screen.height);
+            RefreshIfNeeded();
+        }
+
+        private void RefreshIfNeeded()
+        {
+            GetViewSize(out int width, out int height);
             bool nextIsHorizontal = width >= height;
 
             if (!_hasAppliedLayout || nextIsHorizontal != _isHorizontal || width != _lastWidth || height != _lastHeight)
             {
                 ApplyLayout();
             }
+        }
+
+        /// <summary>Screen size at runtime; Game view size in edit mode (Screen.* is unreliable there).</summary>
+        private static void GetViewSize(out int width, out int height)
+        {
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+            {
+                Vector2 gameView = UnityEditor.Handles.GetMainGameViewSize();
+                width = Mathf.Max(1, Mathf.RoundToInt(gameView.x));
+                height = Mathf.Max(1, Mathf.RoundToInt(gameView.y));
+                return;
+            }
+#endif
+            width = Mathf.Max(1, Screen.width);
+            height = Mathf.Max(1, Screen.height);
         }
 
         public void ToggleCharacterMode()
@@ -91,8 +155,12 @@ namespace UISample.TitleLogo
 
         public void ApplyLayout()
         {
-            int width = Mathf.Max(1, Screen.width);
-            int height = Mathf.Max(1, Screen.height);
+            if (!gameObject.scene.IsValid())
+            {
+                return; // prefab asset, nothing to lay out
+            }
+
+            GetViewSize(out int width, out int height);
             bool nextIsHorizontal = width >= height;
 
             _lastWidth = width;
@@ -100,12 +168,12 @@ namespace UISample.TitleLogo
             _isHorizontal = nextIsHorizontal;
             _hasAppliedLayout = true;
 
-            if (_bgHorizontal != null)
+            if (_bgHorizontal != null && _bgHorizontal.gameObject.activeSelf != _isHorizontal)
             {
                 _bgHorizontal.gameObject.SetActive(_isHorizontal);
             }
 
-            if (_bgVertical != null)
+            if (_bgVertical != null && _bgVertical.gameObject.activeSelf == _isHorizontal)
             {
                 _bgVertical.gameObject.SetActive(!_isHorizontal);
             }
@@ -153,12 +221,12 @@ namespace UISample.TitleLogo
         {
             Vector3 targetScale = _isHorizontal ? _horizontalCharacterScale : _verticalCharacterScale;
 
-            if (_segmentedCharacter != null)
+            if (_segmentedCharacter != null && _segmentedCharacter.localScale != targetScale)
             {
                 _segmentedCharacter.localScale = targetScale;
             }
 
-            if (_singleCharacter != null)
+            if (_singleCharacter != null && _singleCharacter.localScale != targetScale)
             {
                 _singleCharacter.localScale = targetScale;
             }
@@ -196,11 +264,26 @@ namespace UISample.TitleLogo
             float camWidth = camHeight * aspect;
 
             float coverScale = Mathf.Max(camWidth / spriteSize.x, camHeight / spriteSize.y);
-            bgRenderer.transform.localScale = new Vector3(coverScale, coverScale, 1f);
+
+            // Cover is a world-space size; divide out any parent scale so the result is the same
+            // wherever the background sits in the hierarchy.
+            Transform parent = bgRenderer.transform.parent;
+            Vector3 parentScale = parent != null ? parent.lossyScale : Vector3.one;
+            float sx = Mathf.Abs(parentScale.x) > 0.0001f ? coverScale / parentScale.x : coverScale;
+            float sy = Mathf.Abs(parentScale.y) > 0.0001f ? coverScale / parentScale.y : coverScale;
+            Vector3 targetScale = new Vector3(sx, sy, 1f);
+            if (bgRenderer.transform.localScale != targetScale)
+            {
+                bgRenderer.transform.localScale = targetScale;
+            }
 
             Vector3 camPos = _targetCamera.transform.position;
             Vector3 bgPos = bgRenderer.transform.position;
-            bgRenderer.transform.position = new Vector3(camPos.x, camPos.y, bgPos.z);
+            Vector3 targetPos = new Vector3(camPos.x, camPos.y, bgPos.z);
+            if (bgPos != targetPos)
+            {
+                bgRenderer.transform.position = targetPos;
+            }
         }
     }
 }

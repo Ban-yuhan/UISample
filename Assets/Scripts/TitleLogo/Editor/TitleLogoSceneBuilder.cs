@@ -44,53 +44,99 @@ namespace UISample.TitleLogo.Editor
         private const string RoundedRectOutlinePath = "Assets/Generated/ToastMessage/RoundedRectOutline.png";
 
         private const float PixelsPerUnit = 100f;
-        private const float LoopDuration = 1.30f;
+        // Sample.gif: 18 frames x 50ms per hop cycle.
+        private const float LoopDuration = 0.90f;
         private static readonly Vector3 InitialCharacterPosition = new Vector3(0f, -4.25f, 0f);
         private static readonly Vector3 InitialCharacterScale = new Vector3(0.36f, 0.36f, 1f);
 
-        private enum PivotAnchorKind
+        // ------------------------------------------------------------------
+        // Shared rig (texture pixel space, y-up). Every part PNG and the single
+        // image share the same 2480x3508 canvas, so one skeleton drives both.
+        // ------------------------------------------------------------------
+        private const int MaskDownsample = 4;
+        private static readonly Vector2 RigPivotPx = new Vector2(1326f, 266f); // ground under the character
+
+        private const int BoneRoot = 0;
+        private const int BoneBody = 1;
+        private const int BoneHead = 2;
+        private const int BoneArmFront = 3;
+        private const int BoneArmBack = 4;
+        private const int BoneLegFront = 5;
+        private const int BoneLegBack = 6;
+        private const int BonePackage = 7;
+        private const int BoneCount = 8;
+
+        private struct RigBoneSpec
         {
-            TorsoCore,
-            NeckBottom,
-            EarBase,
-            ShoulderLeft,
-            ShoulderRight,
-            HipTop,
-            PackageBottom
+            public string Name;
+            public int Parent;
+            public Vector2 HeadPx;
+            public Vector2 TailPx;
+        }
+
+        private static readonly RigBoneSpec[] RigBones =
+        {
+            new RigBoneSpec { Name = "Bone_Root",      Parent = -1,        HeadPx = new Vector2(1326f, 266f),  TailPx = new Vector2(1326f, 520f) },
+            new RigBoneSpec { Name = "Bone_Body",      Parent = BoneRoot,  HeadPx = new Vector2(1330f, 700f),  TailPx = new Vector2(1308f, 1000f) },
+            new RigBoneSpec { Name = "Bone_Head",      Parent = BoneBody,  HeadPx = new Vector2(1305f, 1000f), TailPx = new Vector2(1235f, 1560f) },
+            new RigBoneSpec { Name = "Bone_Arm_Front", Parent = BoneBody,  HeadPx = new Vector2(1420f, 965f),  TailPx = new Vector2(1560f, 1420f) },
+            new RigBoneSpec { Name = "Bone_Arm_Back",  Parent = BoneBody,  HeadPx = new Vector2(1190f, 905f),  TailPx = new Vector2(770f, 1300f) },
+            new RigBoneSpec { Name = "Bone_Leg_Front", Parent = BoneRoot,  HeadPx = new Vector2(1390f, 716f),  TailPx = new Vector2(1150f, 300f) },
+            new RigBoneSpec { Name = "Bone_Leg_Back",  Parent = BoneRoot,  HeadPx = new Vector2(1420f, 711f),  TailPx = new Vector2(1720f, 560f) },
+            // Box is parented to Root (not Body) so it never inherits the body stretch.
+            new RigBoneSpec { Name = "Bone_Package",   Parent = BoneRoot,  HeadPx = new Vector2(1161f, 1368f), TailPx = new Vector2(1661f, 1368f) }
+        };
+
+        private enum PartWeightKind
+        {
+            Body,
+            Head,
+            Ear,
+            Package,
+            ArmFront,
+            ArmBack,
+            LegFront,
+            LegBack
         }
 
         private struct PartSpec
         {
             public string Name;
-            public string BoneName;
-            public string ParentBoneName;
             public int SortingOrder;
-            public PivotAnchorKind PivotKind;
+            public PartWeightKind WeightKind;
+            public float CellSizePx;
         }
 
-        private struct PartMetrics
+        private sealed class PartMask
         {
+            public PartSpec Spec;
+            public int TexW;
+            public int TexH;
+            public int MaskW;
+            public int MaskH;
+            public byte[] Alpha; // downsampled max-alpha
+            public RectInt BoundsPx; // trimmed alpha bounds in texture pixels
             public Sprite Sprite;
-            public int Width;
-            public int Height;
-            public int MinX;
-            public int MaxX;
-            public int MinY;
-            public int MaxY;
-            public Vector2 PivotNormalized;
-            public Vector3 RestWorldPos;
+
+            public byte SampleAlpha(float px, float py)
+            {
+                int mx = Mathf.FloorToInt(px / MaskDownsample);
+                int my = Mathf.FloorToInt(py / MaskDownsample);
+                if (mx < 0 || my < 0 || mx >= MaskW || my >= MaskH) return 0;
+                return Alpha[my * MaskW + mx];
+            }
         }
 
         private static readonly PartSpec[] PartSpecs =
         {
-            new PartSpec { Name = "Body", BoneName = "Bone_Torso", ParentBoneName = "Bone_Root", SortingOrder = 4, PivotKind = PivotAnchorKind.TorsoCore },
-            new PartSpec { Name = "Head", BoneName = "Bone_Neck", ParentBoneName = "Bone_Torso", SortingOrder = 5, PivotKind = PivotAnchorKind.NeckBottom },
-            new PartSpec { Name = "Ear", BoneName = "Bone_Ear", ParentBoneName = "Bone_Neck", SortingOrder = 2, PivotKind = PivotAnchorKind.EarBase },
-            new PartSpec { Name = "leftArm", BoneName = "Bone_Shoulder_L", ParentBoneName = "Bone_Torso", SortingOrder = 6, PivotKind = PivotAnchorKind.ShoulderLeft },
-            new PartSpec { Name = "rightArm", BoneName = "Bone_Shoulder_R", ParentBoneName = "Bone_Torso", SortingOrder = 3, PivotKind = PivotAnchorKind.ShoulderRight },
-            new PartSpec { Name = "leftLeg", BoneName = "Bone_Hip_L", ParentBoneName = "Bone_Torso", SortingOrder = 2, PivotKind = PivotAnchorKind.HipTop },
-            new PartSpec { Name = "rightLeg", BoneName = "Bone_Hip_R", ParentBoneName = "Bone_Torso", SortingOrder = 1, PivotKind = PivotAnchorKind.HipTop },
-            new PartSpec { Name = "Package", BoneName = "Bone_Package", ParentBoneName = "Bone_Torso", SortingOrder = 7, PivotKind = PivotAnchorKind.PackageBottom }
+            new PartSpec { Name = "Body",     SortingOrder = 4, WeightKind = PartWeightKind.Body,     CellSizePx = 28f },
+            new PartSpec { Name = "Head",     SortingOrder = 5, WeightKind = PartWeightKind.Head,     CellSizePx = 32f },
+            new PartSpec { Name = "Ear",      SortingOrder = 2, WeightKind = PartWeightKind.Ear,      CellSizePx = 64f },
+            new PartSpec { Name = "leftArm",  SortingOrder = 6, WeightKind = PartWeightKind.ArmFront, CellSizePx = 24f },
+            new PartSpec { Name = "rightArm", SortingOrder = 3, WeightKind = PartWeightKind.ArmBack,  CellSizePx = 24f },
+            new PartSpec { Name = "leftLeg",  SortingOrder = 2, WeightKind = PartWeightKind.LegFront, CellSizePx = 24f },
+            new PartSpec { Name = "rightLeg", SortingOrder = 1, WeightKind = PartWeightKind.LegBack,  CellSizePx = 24f },
+            new PartSpec { Name = "Package",  SortingOrder = 7, WeightKind = PartWeightKind.Package,  CellSizePx = 96f }
         };
 
         [MenuItem("Tools/UI Showcase/Setup TitleLogoScene")]
@@ -98,49 +144,38 @@ namespace UISample.TitleLogo.Editor
         {
             EnsureFolders();
 
-            // 1. Configure Background Textures & Character Part Sprites
+            // 1. Configure Background Textures
             ConfigureBackgroundImporter(BgHorizontalPath);
             ConfigureBackgroundImporter(BgVerticalPath);
 
-            var metricsMap = new Dictionary<string, PartMetrics>(StringComparer.Ordinal);
+            // 2. Load part alpha masks (all parts share one canvas) and rig every part sprite
+            //    against the same skeleton so joints deform as one continuous surface.
+            var parts = new List<PartMask>(PartSpecs.Length);
             for (int i = 0; i < PartSpecs.Length; i++)
             {
                 PartSpec spec = PartSpecs[i];
                 string assetPath = $"{CharactorRoot}/{spec.Name}.png";
-                PartMetrics metrics = ConfigurePartSpriteAndComputeMetrics(assetPath, spec.PivotKind);
-                if (metrics.Sprite == null)
+                PartMask mask = LoadPartMask(assetPath, spec);
+                if (mask == null)
                 {
-                    Debug.LogError($"[TitleLogoSceneBuilder] Failed to load sprite at {assetPath}");
+                    Debug.LogError($"[TitleLogoSceneBuilder] Failed to read part mask at {assetPath}");
                     return;
                 }
-                metricsMap[spec.Name] = metrics;
+                parts.Add(mask);
+            }
+
+            for (int i = 0; i < parts.Count; i++)
+            {
+                string assetPath = $"{CharactorRoot}/{parts[i].Spec.Name}.png";
+                parts[i].Sprite = RigPartSprite(assetPath, parts[i]);
+                if (parts[i].Sprite == null)
+                {
+                    Debug.LogError($"[TitleLogoSceneBuilder] Failed to rig sprite at {assetPath}");
+                    return;
+                }
             }
 
             ConfigureSpriteAtlas();
-
-            // 2. Compute Bone_Root pivot at ground level (feet bottom) centered under Body X
-            PartMetrics bodyMetrics = metricsMap["Body"];
-            PartMetrics leftLegMetrics = metricsMap["leftLeg"];
-            PartMetrics rightLegMetrics = metricsMap["rightLeg"];
-
-            int groundMinY = Mathf.Min(leftLegMetrics.MinY, rightLegMetrics.MinY);
-            float rootPivotX = bodyMetrics.PivotNormalized.x;
-            float rootPivotY = (float)groundMinY / bodyMetrics.Height;
-
-            // Update RestWorldPos relative to Bone_Root
-            var keys = new List<string>(metricsMap.Keys);
-            foreach (string key in keys)
-            {
-                PartMetrics m = metricsMap[key];
-                float worldW = m.Width / PixelsPerUnit;
-                float worldH = m.Height / PixelsPerUnit;
-                m.RestWorldPos = new Vector3(
-                    (m.PivotNormalized.x - rootPivotX) * worldW,
-                    (m.PivotNormalized.y - rootPivotY) * worldH,
-                    0f
-                );
-                metricsMap[key] = m;
-            }
 
             // 3. Build Scene & Prefab
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -152,10 +187,10 @@ namespace UISample.TitleLogo.Editor
             SpriteRenderer bgHorizRenderer = CreateBackgroundObject("TitleBGHorizontal", bgHorizSprite);
             SpriteRenderer bgVertRenderer = CreateBackgroundObject("TitleBGVertical", bgVertSprite);
 
-            GameObject skeletonRoot = BuildSkeletonHierarchy(metricsMap, out Dictionary<string, Transform> boneMap);
+            GameObject skeletonRoot = BuildSegmentedSkeleton(parts, out Dictionary<string, Transform> boneMap);
 
             // 4. Create AnimationClip & AnimatorController
-            AnimationClip clip = CreateStretchLoopClip(boneMap);
+            AnimationClip clip = CreateHopStretchClip(ClipPath, "TitleCharacter_StretchLoop", boneMap);
             AnimatorController controller = CreateOrUpdateAnimatorController(ControllerPath, clip);
 
             Animator animator = skeletonRoot.GetComponent<Animator>();
@@ -169,7 +204,6 @@ namespace UISample.TitleLogo.Editor
             skelSo.FindProperty("_spriteAtlas").objectReferenceValue = atlas;
             skelSo.ApplyModifiedPropertiesWithoutUndo();
 
-            // Save Segmented Prefab & connect scene instance
             PrefabUtility.SaveAsPrefabAssetAndConnect(
                 skeletonRoot,
                 PrefabPath,
@@ -178,8 +212,8 @@ namespace UISample.TitleLogo.Editor
             skeletonRoot.transform.position = InitialCharacterPosition;
             skeletonRoot.transform.localScale = InitialCharacterScale;
 
-            // 4b. Configure & Rig Single-Image 2D Skeleton (TitleCharactor.png -> TitleCharacterSingle.prefab)
-            Sprite singleSprite = ConfigureAndRigSingleCharacterSprite(SingleCharPath);
+            // 4b. Single image: same skeleton, weights derived from the part masks
+            Sprite singleSprite = RigSingleCharacterSprite(SingleCharPath, parts);
             if (singleSprite == null)
             {
                 Debug.LogError($"[TitleLogoSceneBuilder] Failed to configure single character sprite at {SingleCharPath}");
@@ -187,7 +221,7 @@ namespace UISample.TitleLogo.Editor
             }
 
             GameObject singleRoot = BuildSingleSkeletonHierarchy(singleSprite, out Dictionary<string, Transform> singleBoneMap);
-            AnimationClip singleClip = CreateSingleStretchLoopClip(singleBoneMap);
+            AnimationClip singleClip = CreateHopStretchClip(SingleClipPath, "TitleCharacterSingle_StretchLoop", singleBoneMap);
             AnimatorController singleController = CreateOrUpdateAnimatorController(SingleControllerPath, singleClip);
 
             Animator singleAnimator = singleRoot.GetComponent<Animator>();
@@ -302,91 +336,94 @@ namespace UISample.TitleLogo.Editor
             }
         }
 
-        private static PartMetrics ConfigurePartSpriteAndComputeMetrics(string assetPath, PivotAnchorKind pivotKind)
+        // ------------------------------------------------------------------
+        // Mask loading
+        // ------------------------------------------------------------------
+
+        private static PartMask LoadPartMask(string assetPath, PartSpec spec)
         {
-            var metrics = new PartMetrics();
             if (!File.Exists(assetPath))
             {
                 Debug.LogError($"[TitleLogoSceneBuilder] Missing file: {assetPath}");
-                return metrics;
+                return null;
             }
 
-            byte[] pngBytes = File.ReadAllBytes(assetPath);
             var tempTex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
             try
             {
-                if (!tempTex.LoadImage(pngBytes))
+                if (!tempTex.LoadImage(File.ReadAllBytes(assetPath)))
                 {
                     Debug.LogError($"[TitleLogoSceneBuilder] Failed to decode PNG: {assetPath}");
-                    return metrics;
+                    return null;
                 }
 
                 int w = tempTex.width;
                 int h = tempTex.height;
                 Color32[] pixels = tempTex.GetPixels32();
 
-                int minX = w;
-                int maxX = -1;
-                int minY = h;
-                int maxY = -1;
-
+                int mw = (w + MaskDownsample - 1) / MaskDownsample;
+                int mh = (h + MaskDownsample - 1) / MaskDownsample;
+                var alpha = new byte[mw * mh];
                 for (int y = 0; y < h; y++)
                 {
-                    int rowOffset = y * w;
+                    int row = y * w;
+                    int mrow = (y / MaskDownsample) * mw;
                     for (int x = 0; x < w; x++)
                     {
-                        if (pixels[rowOffset + x].a > 8)
+                        byte a = pixels[row + x].a;
+                        int idx = mrow + x / MaskDownsample;
+                        if (a > alpha[idx]) alpha[idx] = a;
+                    }
+                }
+
+                // Trimmed bounds that ignore stray specks (rows/cols need several solid cells).
+                var rowCount = new int[mh];
+                var colCount = new int[mw];
+                for (int my = 0; my < mh; my++)
+                {
+                    for (int mx = 0; mx < mw; mx++)
+                    {
+                        if (alpha[my * mw + mx] > 128)
                         {
-                            if (x < minX) minX = x;
-                            if (x > maxX) maxX = x;
-                            if (y < minY) minY = y;
-                            if (y > maxY) maxY = y;
+                            rowCount[my]++;
+                            colCount[mx]++;
                         }
                     }
                 }
 
-                if (maxX < minX || maxY < minY)
+                const int minCells = 4;
+                int minCx = mw, maxCx = -1, minCy = mh, maxCy = -1;
+                for (int my = 0; my < mh; my++)
                 {
-                    minX = 0;
-                    maxX = w - 1;
-                    minY = 0;
-                    maxY = h - 1;
+                    if (rowCount[my] < minCells) continue;
+                    for (int mx = 0; mx < mw; mx++)
+                    {
+                        if (colCount[mx] < minCells || alpha[my * mw + mx] <= 128) continue;
+                        if (mx < minCx) minCx = mx;
+                        if (mx > maxCx) maxCx = mx;
+                        if (my < minCy) minCy = my;
+                        if (my > maxCy) maxCy = my;
+                    }
                 }
 
-                Vector2 pivotPx = ComputeJointPivotPx(minX, maxX, minY, maxY, pivotKind);
-                Vector2 pivotNorm = new Vector2(pivotPx.x / w, pivotPx.y / h);
+                RectInt bounds = maxCx < minCx
+                    ? new RectInt(0, 0, w, h)
+                    : new RectInt(
+                        minCx * MaskDownsample,
+                        minCy * MaskDownsample,
+                        Mathf.Min(w, (maxCx + 1) * MaskDownsample) - minCx * MaskDownsample,
+                        Mathf.Min(h, (maxCy + 1) * MaskDownsample) - minCy * MaskDownsample);
 
-                var importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
-                if (importer != null)
+                return new PartMask
                 {
-                    importer.textureType = TextureImporterType.Sprite;
-                    importer.spriteImportMode = SpriteImportMode.Single;
-                    importer.alphaIsTransparency = true;
-                    importer.mipmapEnabled = false;
-                    importer.maxTextureSize = 4096;
-                    importer.textureCompression = TextureImporterCompression.Uncompressed;
-
-                    var settings = new TextureImporterSettings();
-                    importer.ReadTextureSettings(settings);
-                    settings.spriteMode = (int)SpriteImportMode.Single;
-                    settings.spriteAlignment = (int)SpriteAlignment.Custom;
-                    settings.spritePivot = pivotNorm;
-                    settings.spritePixelsPerUnit = PixelsPerUnit;
-                    settings.spriteGenerateFallbackPhysicsShape = false;
-                    importer.SetTextureSettings(settings);
-
-                    importer.SaveAndReimport();
-                }
-
-                metrics.Sprite = AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
-                metrics.Width = w;
-                metrics.Height = h;
-                metrics.MinX = minX;
-                metrics.MaxX = maxX;
-                metrics.MinY = minY;
-                metrics.MaxY = maxY;
-                metrics.PivotNormalized = pivotNorm;
-                return metrics;
+                    Spec = spec,
+                    TexW = w,
+                    TexH = h,
+                    MaskW = mw,
+                    MaskH = mh,
+                    Alpha = alpha,
+                    BoundsPx = bounds
+                };
             }
             finally
             {
@@ -394,32 +431,382 @@ namespace UISample.TitleLogo.Editor
             }
         }
 
-        private static Vector2 ComputeJointPivotPx(int minX, int maxX, int minY, int maxY, PivotAnchorKind kind)
-        {
-            float boxW = Mathf.Max(1f, maxX - minX);
-            float boxH = Mathf.Max(1f, maxY - minY);
-            float centerX = (minX + maxX) * 0.5f;
-            float centerY = (minY + maxY) * 0.5f;
+        // ------------------------------------------------------------------
+        // Rigging (bones + grid mesh + weights) through the Sprite Editor data providers
+        // ------------------------------------------------------------------
 
+        private static Sprite RigPartSprite(string assetPath, PartMask part)
+        {
+            BuildGrid(part.BoundsPx, part.TexW, part.TexH, part.Spec.CellSizePx,
+                out Vector2[] positions, out int[] indices, out Vector2Int[] edges);
+
+            var weights = new float[positions.Length][];
+            for (int i = 0; i < positions.Length; i++)
+            {
+                weights[i] = ComputePartWeights(part.Spec.WeightKind, positions[i]);
+            }
+
+            return ApplySpriteRig(assetPath, part.TexW, part.TexH, positions, weights, indices, edges);
+        }
+
+        private static Sprite RigSingleCharacterSprite(string assetPath, List<PartMask> parts)
+        {
+            PartMask single = LoadPartMask(assetPath, default);
+            if (single == null) return null;
+
+            const float cell = 24f;
+            BuildGrid(single.BoundsPx, single.TexW, single.TexH, cell,
+                out Vector2[] positions, out int[] indices, out Vector2Int[] edges);
+
+            int vertCountX = Mathf.CeilToInt((single.BoundsPx.width + 2f * GridPadPx) / cell) + 1;
+            int vertCount = positions.Length;
+
+            // Label each vertex with the top-most visible part (same layering as the segmented prefab).
+            var sortedParts = new List<PartMask>(parts);
+            sortedParts.Sort((a, b) => b.Spec.SortingOrder.CompareTo(a.Spec.SortingOrder));
+
+            var label = new int[vertCount];
+            for (int i = 0; i < vertCount; i++)
+            {
+                label[i] = -1;
+                for (int p = 0; p < sortedParts.Count; p++)
+                {
+                    if (sortedParts[p].SampleAlpha(positions[i].x, positions[i].y) > 40)
+                    {
+                        label[i] = (int)sortedParts[p].Spec.WeightKind;
+                        break;
+                    }
+                }
+            }
+
+            // Fill unlabeled (transparent) vertices from the nearest labeled neighbour (grid BFS).
+            var queue = new Queue<int>();
+            for (int i = 0; i < vertCount; i++)
+            {
+                if (label[i] >= 0) queue.Enqueue(i);
+            }
+            while (queue.Count > 0)
+            {
+                int i = queue.Dequeue();
+                int cx = i % vertCountX;
+                int[] neighbours = { cx > 0 ? i - 1 : -1, cx < vertCountX - 1 ? i + 1 : -1, i - vertCountX, i + vertCountX };
+                foreach (int n in neighbours)
+                {
+                    if (n < 0 || n >= vertCount || label[n] >= 0) continue;
+                    label[n] = label[i];
+                    queue.Enqueue(n);
+                }
+            }
+
+            var weights = new float[vertCount][];
+            var pinned = new bool[vertCount];
+            for (int i = 0; i < vertCount; i++)
+            {
+                var kind = (PartWeightKind)Mathf.Max(0, label[i]);
+                weights[i] = ComputePartWeights(kind, positions[i]);
+                // Keep the box rigid: its vertices never get blended.
+                pinned[i] = kind == PartWeightKind.Package;
+            }
+
+            // Soften label boundaries (e.g. face under the box edge) so the single mesh bends smoothly.
+            for (int iter = 0; iter < 3; iter++)
+            {
+                var next = new float[vertCount][];
+                for (int i = 0; i < vertCount; i++)
+                {
+                    if (pinned[i])
+                    {
+                        next[i] = weights[i];
+                        continue;
+                    }
+
+                    int cx = i % vertCountX;
+                    var acc = new float[BoneCount];
+                    float total = 0f;
+                    AccumulateWeights(acc, weights[i], 2f, ref total);
+                    if (cx > 0) AccumulateWeights(acc, weights[i - 1], 1f, ref total);
+                    if (cx < vertCountX - 1) AccumulateWeights(acc, weights[i + 1], 1f, ref total);
+                    if (i - vertCountX >= 0) AccumulateWeights(acc, weights[i - vertCountX], 1f, ref total);
+                    if (i + vertCountX < vertCount) AccumulateWeights(acc, weights[i + vertCountX], 1f, ref total);
+                    for (int b = 0; b < BoneCount; b++) acc[b] /= total;
+                    next[i] = acc;
+                }
+                weights = next;
+            }
+
+            return ApplySpriteRig(assetPath, single.TexW, single.TexH, positions, weights, indices, edges);
+        }
+
+        private static void AccumulateWeights(float[] acc, float[] src, float factor, ref float total)
+        {
+            for (int b = 0; b < BoneCount; b++) acc[b] += src[b] * factor;
+            total += factor;
+        }
+
+        private const float GridPadPx = 6f;
+
+        private static void BuildGrid(
+            RectInt bounds, int texW, int texH, float cell,
+            out Vector2[] positions, out int[] indices, out Vector2Int[] edges)
+        {
+            float minX = Mathf.Max(0f, bounds.xMin - GridPadPx);
+            float minY = Mathf.Max(0f, bounds.yMin - GridPadPx);
+            float maxX = Mathf.Min(texW, bounds.xMax + GridPadPx);
+            float maxY = Mathf.Min(texH, bounds.yMax + GridPadPx);
+
+            int cols = Mathf.Max(1, Mathf.CeilToInt((bounds.width + 2f * GridPadPx) / cell));
+            int rows = Mathf.Max(1, Mathf.CeilToInt((bounds.height + 2f * GridPadPx) / cell));
+            int vx = cols + 1;
+            int vy = rows + 1;
+
+            positions = new Vector2[vx * vy];
+            for (int r = 0; r < vy; r++)
+            {
+                float py = Mathf.Lerp(minY, maxY, (float)r / rows);
+                for (int c = 0; c < vx; c++)
+                {
+                    positions[r * vx + c] = new Vector2(Mathf.Lerp(minX, maxX, (float)c / cols), py);
+                }
+            }
+
+            indices = new int[cols * rows * 6];
+            int cursor = 0;
+            for (int r = 0; r < rows; r++)
+            {
+                for (int c = 0; c < cols; c++)
+                {
+                    int v00 = r * vx + c;
+                    int v10 = v00 + 1;
+                    int v01 = v00 + vx;
+                    int v11 = v01 + 1;
+                    indices[cursor++] = v00;
+                    indices[cursor++] = v11;
+                    indices[cursor++] = v10;
+                    indices[cursor++] = v00;
+                    indices[cursor++] = v01;
+                    indices[cursor++] = v11;
+                }
+            }
+
+            var edgeList = new List<Vector2Int>(cols * 2 + rows * 2);
+            int topRow = rows * vx;
+            for (int c = 0; c < cols; c++)
+            {
+                edgeList.Add(new Vector2Int(c, c + 1));
+                edgeList.Add(new Vector2Int(topRow + c + 1, topRow + c));
+            }
+            for (int r = 0; r < rows; r++)
+            {
+                edgeList.Add(new Vector2Int(r * vx + cols, (r + 1) * vx + cols));
+                edgeList.Add(new Vector2Int((r + 1) * vx, r * vx));
+            }
+            edges = edgeList.ToArray();
+        }
+
+        /// <summary>
+        /// Per-part skin weights. Joints blend into the parent bone so the line where two
+        /// parts meet is moved by the same bone on both sides (no visible tearing).
+        /// </summary>
+        private static float[] ComputePartWeights(PartWeightKind kind, Vector2 p)
+        {
+            var w = new float[BoneCount];
             switch (kind)
             {
-                case PivotAnchorKind.TorsoCore:
-                    return new Vector2(centerX, minY + boxH * 0.25f);
-                case PivotAnchorKind.NeckBottom:
-                    return new Vector2(centerX, minY + boxH * 0.20f);
-                case PivotAnchorKind.EarBase:
-                    return new Vector2(centerX, minY + boxH * 0.28f);
-                case PivotAnchorKind.ShoulderLeft:
-                    return new Vector2(minX + boxW * 0.24f, maxY - boxH * 0.25f);
-                case PivotAnchorKind.ShoulderRight:
-                    return new Vector2(maxX - boxW * 0.24f, maxY - boxH * 0.25f);
-                case PivotAnchorKind.HipTop:
-                    return new Vector2(centerX, maxY - boxH * 0.12f);
-                case PivotAnchorKind.PackageBottom:
-                    return new Vector2(centerX, minY + boxH * 0.12f);
-                default:
-                    return new Vector2(centerX, centerY);
+                case PartWeightKind.Body:
+                    w[BoneBody] = 1f;
+                    break;
+
+                case PartWeightKind.Head:
+                {
+                    float d = Vector2.Distance(p, RigBones[BoneHead].HeadPx);
+                    float t = SmoothStep01(70f, 240f, d);
+                    w[BoneBody] = 1f - t;
+                    w[BoneHead] = t;
+                    break;
+                }
+
+                case PartWeightKind.Ear:
+                    w[BoneHead] = 1f;
+                    break;
+
+                case PartWeightKind.Package:
+                    w[BonePackage] = 1f;
+                    break;
+
+                case PartWeightKind.ArmFront:
+                case PartWeightKind.ArmBack:
+                {
+                    int bone = kind == PartWeightKind.ArmFront ? BoneArmFront : BoneArmBack;
+                    float t = ProjectOnBone(bone, p);
+                    float wBody = 1f - SmoothStep01(0.00f, 0.32f, t); // shoulder follows the torso
+                    float wPkg = SmoothStep01(0.70f, 1.00f, t);        // fist follows the box
+                    w[BoneBody] = wBody;
+                    w[BonePackage] = wPkg;
+                    w[bone] = Mathf.Max(0f, 1f - wBody - wPkg);
+                    break;
+                }
+
+                case PartWeightKind.LegFront:
+                case PartWeightKind.LegBack:
+                {
+                    int bone = kind == PartWeightKind.LegFront ? BoneLegFront : BoneLegBack;
+                    float t = ProjectOnBone(bone, p);
+                    float wBody = 1f - SmoothStep01(0.08f, 0.36f, t); // hip stays under the jacket hem
+                    w[BoneBody] = wBody;
+                    w[bone] = 1f - wBody;
+                    break;
+                }
             }
+            return w;
+        }
+
+        private static float ProjectOnBone(int bone, Vector2 p)
+        {
+            Vector2 a = RigBones[bone].HeadPx;
+            Vector2 ab = RigBones[bone].TailPx - a;
+            return Vector2.Dot(p - a, ab) / ab.sqrMagnitude;
+        }
+
+        private static float SmoothStep01(float edge0, float edge1, float x)
+        {
+            float t = Mathf.Clamp01((x - edge0) / (edge1 - edge0));
+            return t * t * (3f - 2f * t);
+        }
+
+        private static List<SpriteBone> BuildRigSpriteBones()
+        {
+            var bones = new List<SpriteBone>(RigBones.Length);
+            var worldAngles = new float[RigBones.Length];
+            var colors = new[]
+            {
+                new Color32(255, 190, 90, 255), new Color32(100, 180, 255, 255), new Color32(255, 130, 180, 255),
+                new Color32(200, 120, 255, 255), new Color32(90, 220, 220, 255), new Color32(255, 140, 60, 255),
+                new Color32(150, 90, 255, 255), new Color32(240, 210, 90, 255)
+            };
+
+            for (int i = 0; i < RigBones.Length; i++)
+            {
+                RigBoneSpec spec = RigBones[i];
+                Vector2 dir = spec.TailPx - spec.HeadPx;
+                float angle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+                worldAngles[i] = angle;
+
+                Vector3 position;
+                float localAngle;
+                if (spec.Parent < 0)
+                {
+                    position = spec.HeadPx; // sprite-rect pixel space (rect == full canvas)
+                    localAngle = angle;
+                }
+                else
+                {
+                    Vector2 delta = spec.HeadPx - RigBones[spec.Parent].HeadPx;
+                    position = Quaternion.Euler(0f, 0f, -worldAngles[spec.Parent]) * delta;
+                    localAngle = angle - worldAngles[spec.Parent];
+                }
+
+                bones.Add(new SpriteBone
+                {
+                    name = spec.Name,
+                    guid = GUID.Generate().ToString(),
+                    position = position,
+                    rotation = Quaternion.Euler(0f, 0f, localAngle),
+                    length = dir.magnitude,
+                    parentId = spec.Parent,
+                    color = colors[i % colors.Length]
+                });
+            }
+            return bones;
+        }
+
+        private static Sprite ApplySpriteRig(
+            string assetPath, int texW, int texH,
+            Vector2[] positions, float[][] weights, int[] indices, Vector2Int[] edges)
+        {
+            var importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (importer == null) return null;
+
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.alphaIsTransparency = true;
+            importer.mipmapEnabled = false;
+            importer.maxTextureSize = 4096;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+
+            var settings = new TextureImporterSettings();
+            importer.ReadTextureSettings(settings);
+            settings.spriteMode = (int)SpriteImportMode.Single;
+            settings.spriteAlignment = (int)SpriteAlignment.Custom;
+            // Shared pivot: every part lines up at the same origin, so one bone set fits all skins.
+            settings.spritePivot = new Vector2(RigPivotPx.x / texW, RigPivotPx.y / texH);
+            settings.spritePixelsPerUnit = PixelsPerUnit;
+            settings.spriteGenerateFallbackPhysicsShape = false;
+            importer.SetTextureSettings(settings);
+            importer.SaveAndReimport();
+
+            var factory = new SpriteDataProviderFactories();
+            factory.Init();
+            ISpriteEditorDataProvider dataProvider = factory.GetSpriteEditorDataProviderFromObject(importer);
+            dataProvider.InitSpriteEditorDataProvider();
+
+            SpriteRect[] spriteRects = dataProvider.GetSpriteRects();
+            if (spriteRects == null || spriteRects.Length == 0)
+            {
+                Debug.LogError($"[TitleLogoSceneBuilder] No SpriteRect found for {assetPath}");
+                return AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
+            }
+
+            GUID spriteGuid = spriteRects[0].spriteID;
+            var boneProvider = dataProvider.GetDataProvider<ISpriteBoneDataProvider>();
+            var meshProvider = dataProvider.GetDataProvider<ISpriteMeshDataProvider>();
+            if (boneProvider == null || meshProvider == null)
+            {
+                Debug.LogError($"[TitleLogoSceneBuilder] Skinning data providers unavailable for {assetPath}");
+                return AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
+            }
+
+            boneProvider.SetBones(spriteGuid, BuildRigSpriteBones());
+
+            var vertices = new Vertex2DMetaData[positions.Length];
+            for (int i = 0; i < positions.Length; i++)
+            {
+                vertices[i] = new Vertex2DMetaData
+                {
+                    position = positions[i],
+                    boneWeight = ToBoneWeight(weights[i])
+                };
+            }
+
+            meshProvider.SetVertices(spriteGuid, vertices);
+            meshProvider.SetIndices(spriteGuid, indices);
+            meshProvider.SetEdges(spriteGuid, edges);
+
+            dataProvider.Apply();
+            importer.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
+        }
+
+        private static BoneWeight ToBoneWeight(float[] w)
+        {
+            var order = new int[BoneCount];
+            for (int i = 0; i < BoneCount; i++) order[i] = i;
+            Array.Sort(order, (a, b) => w[b].CompareTo(w[a]));
+
+            float sum = 0f;
+            for (int k = 0; k < 4; k++) sum += Mathf.Max(0f, w[order[k]]);
+            if (sum <= 1e-5f)
+            {
+                return new BoneWeight { boneIndex0 = BoneBody, weight0 = 1f };
+            }
+
+            float Norm(int k) => Mathf.Max(0f, w[order[k]]) / sum;
+            return new BoneWeight
+            {
+                boneIndex0 = order[0], weight0 = Norm(0),
+                boneIndex1 = order[1], weight1 = Norm(1),
+                boneIndex2 = order[2], weight2 = Norm(2),
+                boneIndex3 = order[3], weight3 = Norm(3)
+            };
         }
 
         private static void ConfigureSpriteAtlas()
@@ -466,8 +853,12 @@ namespace UISample.TitleLogo.Editor
             return sr;
         }
 
-        private static GameObject BuildSkeletonHierarchy(
-            Dictionary<string, PartMetrics> metricsMap,
+        // ------------------------------------------------------------------
+        // Hierarchies
+        // ------------------------------------------------------------------
+
+        private static GameObject BuildSegmentedSkeleton(
+            List<PartMask> parts,
             out Dictionary<string, Transform> boneMap)
         {
             boneMap = new Dictionary<string, Transform>(StringComparer.Ordinal);
@@ -478,116 +869,237 @@ namespace UISample.TitleLogo.Editor
             sg.sortingOrder = 10;
             root.AddComponent<TitleSkeletonController>();
 
-            var boneRoot = CreateBone("Bone_Root", root.transform, Vector3.zero, boneMap);
+            // One shared bone set; every part is skinned to it (like a PSD Importer character).
+            Transform[] bones = CreateBoneTransforms(root.transform, parts[0].Sprite.GetBones(), boneMap);
 
-            // Create bones in dependency order
-            for (int i = 0; i < PartSpecs.Length; i++)
+            for (int i = 0; i < parts.Count; i++)
             {
-                PartSpec spec = PartSpecs[i];
-                Transform parentBone = boneMap[spec.ParentBoneName];
-                Vector3 parentWorldPos = GetParentBoneRestWorldPos(spec.ParentBoneName, metricsMap);
-                Vector3 partWorldPos = metricsMap[spec.Name].RestWorldPos;
-
-                Transform bone = CreateBone(spec.BoneName, parentBone, partWorldPos - parentWorldPos, boneMap);
-
-                var partGo = new GameObject(spec.Name);
-                partGo.transform.SetParent(bone, false);
+                var partGo = new GameObject(parts[i].Spec.Name);
+                partGo.transform.SetParent(root.transform, false);
                 partGo.transform.localPosition = Vector3.zero;
                 partGo.transform.localRotation = Quaternion.identity;
                 partGo.transform.localScale = Vector3.one;
 
                 var sr = partGo.AddComponent<SpriteRenderer>();
-                sr.sprite = metricsMap[spec.Name].Sprite;
-                sr.sortingOrder = spec.SortingOrder;
+                sr.sprite = parts[i].Sprite;
+                sr.sortingOrder = parts[i].Spec.SortingOrder;
+
+                BindSpriteSkin(partGo.AddComponent<SpriteSkin>(), bones);
             }
 
             return root;
         }
 
-        private static Vector3 GetParentBoneRestWorldPos(string parentBoneName, Dictionary<string, PartMetrics> metricsMap)
+        private static GameObject BuildSingleSkeletonHierarchy(
+            Sprite singleSprite,
+            out Dictionary<string, Transform> boneMap)
         {
-            if (parentBoneName == "Bone_Root") return Vector3.zero;
-            for (int i = 0; i < PartSpecs.Length; i++)
+            boneMap = new Dictionary<string, Transform>(StringComparer.Ordinal);
+
+            var root = new GameObject("TitleCharacterSingle");
+            root.AddComponent<Animator>();
+            var sg = root.AddComponent<SortingGroup>();
+            sg.sortingOrder = 10;
+            root.AddComponent<TitleSkeletonController>();
+
+            var sr = root.AddComponent<SpriteRenderer>();
+            sr.sprite = singleSprite;
+            sr.sortingOrder = 4;
+
+            Transform[] bones = CreateBoneTransforms(root.transform, singleSprite.GetBones(), boneMap);
+            BindSpriteSkin(root.AddComponent<SpriteSkin>(), bones);
+            return root;
+        }
+
+        private static Transform[] CreateBoneTransforms(Transform root, SpriteBone[] spriteBones, Dictionary<string, Transform> boneMap)
+        {
+            if (spriteBones == null || spriteBones.Length == 0)
             {
-                if (PartSpecs[i].BoneName == parentBoneName)
-                {
-                    return metricsMap[PartSpecs[i].Name].RestWorldPos;
-                }
+                Debug.LogError("[TitleLogoSceneBuilder] Sprite has no bones; skinning skipped.");
+                return Array.Empty<Transform>();
             }
-            return Vector3.zero;
-        }
 
-        private static Transform CreateBone(string name, Transform parent, Vector3 localPos, Dictionary<string, Transform> boneMap)
-        {
-            var go = new GameObject(name);
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = localPos;
-            go.transform.localRotation = Quaternion.identity;
-            go.transform.localScale = Vector3.one;
-            boneMap[name] = go.transform;
-            return go.transform;
-        }
-
-        private static AnimationClip CreateStretchLoopClip(Dictionary<string, Transform> boneMap)
-        {
-            var clip = new AnimationClip
+            var transforms = new Transform[spriteBones.Length];
+            for (int i = 0; i < spriteBones.Length; i++)
             {
-                name = "TitleCharacter_StretchLoop",
-                frameRate = 60f,
-                wrapMode = WrapMode.Loop
-            };
+                SpriteBone sb = spriteBones[i];
+                Transform parent = sb.parentId >= 0 && sb.parentId < i ? transforms[sb.parentId] : root;
 
-            float t0 = 0f;
-            float t1 = LoopDuration * 0.25f;
-            float t2 = LoopDuration * 0.50f;
-            float t3 = LoopDuration * 0.75f;
-            float t4 = LoopDuration;
+                var boneGo = new GameObject(sb.name);
+                boneGo.transform.SetParent(parent, false);
+                boneGo.transform.localPosition = sb.position;
+                boneGo.transform.localRotation = sb.rotation;
+                boneGo.transform.localScale = Vector3.one;
 
-            // 1. Bone_Root: Volume-preserving Squash & Stretch around rest pivot
-            string rootPath = "Bone_Root";
-            SetPeriodicCurve(clip, rootPath, "m_LocalScale.x", new[] { (t0, 1.034f), (t1, 0.966f), (t2, 1.034f), (t3, 0.966f), (t4, 1.034f) });
-            SetPeriodicCurve(clip, rootPath, "m_LocalScale.y", new[] { (t0, 0.9625f), (t1, 1.041f), (t2, 0.9625f), (t3, 1.041f), (t4, 0.9625f) });
+                transforms[i] = boneGo.transform;
+                boneMap[sb.name] = boneGo.transform;
+            }
+            return transforms;
+        }
 
-            // 2. Bone_Torso: Slight joyful sway (scale kept at 1.0 to avoid seam mismatch)
-            string torsoPath = "Bone_Root/Bone_Torso";
-            SetPeriodicCurve(clip, torsoPath, "localEulerAnglesRaw.z", new[] { (t0, -0.6f), (t1, 0.0f), (t2, 0.6f), (t3, 0.0f), (t4, -0.6f) });
+        private static void BindSpriteSkin(SpriteSkin skin, Transform[] bones)
+        {
+            if (bones.Length == 0) return;
+            skin.autoRebind = false;
+            skin.SetRootBone(bones[0]);
+            skin.SetBoneTransforms(bones);
+        }
 
-            // 3. Bone_Neck: Follow-through nod & tilt (scale kept at 1.0 to avoid seam mismatch)
-            string neckPath = "Bone_Root/Bone_Torso/Bone_Neck";
-            SetPeriodicCurve(clip, neckPath, "localEulerAnglesRaw.z", new[] { (t0, 0.9f), (t1, -0.25f), (t2, -0.9f), (t3, 0.25f), (t4, 0.9f) });
+        // ------------------------------------------------------------------
+        // Animation (shared by segmented + single, both use the same bone names)
+        // ------------------------------------------------------------------
 
-            // 4. Bone_Ear: Extra hair/ear follow-through
-            string earPath = "Bone_Root/Bone_Torso/Bone_Neck/Bone_Ear";
-            SetPeriodicCurve(clip, earPath, "localEulerAnglesRaw.z", new[] { (t0, -1.8f), (t1, 0.7f), (t2, 1.8f), (t3, -0.7f), (t4, -1.8f) });
+        private static AnimationClip CreateHopStretchClip(string clipPath, string clipName, Dictionary<string, Transform> boneMap)
+        {
+            AnimationClip clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath);
+            bool isNew = clip == null;
+            if (isNew)
+            {
+                clip = new AnimationClip();
+            }
+            else
+            {
+                clip.ClearCurves();
+            }
+            clip.name = clipName;
+            clip.frameRate = 60f;
+            clip.wrapMode = WrapMode.Loop;
 
-            // 5. Arms: Box-supporting rhythm
-            string armLPath = "Bone_Root/Bone_Torso/Bone_Shoulder_L";
-            string armRPath = "Bone_Root/Bone_Torso/Bone_Shoulder_R";
-            SetPeriodicCurve(clip, armLPath, "localEulerAnglesRaw.z", new[] { (t0, -1.4f), (t1, 1.0f), (t2, -1.4f), (t3, 1.0f), (t4, -1.4f) });
-            SetPeriodicCurve(clip, armRPath, "localEulerAnglesRaw.z", new[] { (t0, 1.4f), (t1, -1.0f), (t2, 1.4f), (t3, -1.0f), (t4, 1.4f) });
+            // Phase layout from Sample.gif: rise (0 -> 0.28), settle (0.5), dip (0.75), back to 0.
+            float[] beat = { 0f, 0.28f, 0.50f, 0.75f, 1f };
+            float[] lag = { 0f, 0.33f, 0.56f, 0.80f, 1f };
 
-            // 6. Legs: Light-footed bouncy swing (parented under Bone_Torso)
-            string legLPath = "Bone_Root/Bone_Torso/Bone_Hip_L";
-            string legRPath = "Bone_Root/Bone_Torso/Bone_Hip_R";
-            SetPeriodicCurve(clip, legLPath, "localEulerAnglesRaw.z", new[] { (t0, -1.8f), (t1, 0.0f), (t2, 1.8f), (t3, 0.0f), (t4, -1.8f) });
-            SetPeriodicCurve(clip, legRPath, "localEulerAnglesRaw.z", new[] { (t0, 1.8f), (t1, 0.0f), (t2, -1.8f), (t3, 0.0f), (t4, 1.8f) });
+            // 1. Body (torso + everything parented to it): bob up/down with gentle vertical stretch.
+            //    Bone_Body points up, so local X = along the body (vertical stretch), local Y = width.
+            string body = "Bone_Root/Bone_Body";
+            AddLift(clip, boneMap, body, beat, new[] { 0f, 0.38f, 0.04f, -0.24f, 0f });
+            AddScale(clip, boneMap, body, "x", beat, new[] { 1f, 1.035f, 1f, 0.972f, 1f });
+            AddScale(clip, boneMap, body, "y", beat, new[] { 1f, 0.988f, 1f, 1.012f, 1f });
+            AddRotation(clip, boneMap, body, beat, new[] { 0f, -0.6f, 0f, 0.5f, 0f });
 
-            // 7. Bone_Package: Subtle tilt + counter-compensated scale (~±1.0% effective deformation) inverting Bone_Root only
-            string pkgPath = "Bone_Root/Bone_Torso/Bone_Package";
-            float pkgSquashX = 1.010f / 1.034f;
-            float pkgStretchX = 0.990f / 0.966f;
-            float pkgSquashY = 0.990f / 0.9625f;
-            float pkgStretchY = 1.010f / 1.041f;
-            SetPeriodicCurve(clip, pkgPath, "localEulerAnglesRaw.z", new[] { (t0, -1.2f), (t1, 0.6f), (t2, 1.2f), (t3, -0.6f), (t4, -1.2f) });
-            SetPeriodicCurve(clip, pkgPath, "m_LocalScale.x", new[] { (t0, pkgSquashX), (t1, pkgStretchX), (t2, pkgSquashX), (t3, pkgStretchX), (t4, pkgSquashX) });
-            SetPeriodicCurve(clip, pkgPath, "m_LocalScale.y", new[] { (t0, pkgSquashY), (t1, pkgStretchY), (t2, pkgSquashY), (t3, pkgStretchY), (t4, pkgSquashY) });
+            // 2. Head: follow-through nod, partial counter-scale so the face stretches only a little.
+            string head = "Bone_Root/Bone_Body/Bone_Head";
+            AddRotation(clip, boneMap, head, new[] { 0f, 0.34f, 0.58f, 0.82f, 1f }, new[] { 0.3f, -1.1f, 0f, 0.9f, 0.3f });
+            AddScale(clip, boneMap, head, "x", beat, new[] { 1f, 0.985f, 1f, 1.012f, 1f });
+
+            // 3. Arms: slight lagging swing; shoulders/fists are skinned to Body/Package so they stay attached.
+            AddRotation(clip, boneMap, "Bone_Root/Bone_Body/Bone_Arm_Front", new[] { 0f, 0.32f, 0.56f, 0.80f, 1f }, new[] { 0f, 1.2f, 0f, -0.9f, 0f });
+            AddRotation(clip, boneMap, "Bone_Root/Bone_Body/Bone_Arm_Back", new[] { 0f, 0.32f, 0.56f, 0.80f, 1f }, new[] { 0f, -1.2f, 0f, 0.9f, 0f });
+
+            // 4. Package: rides higher with a small delay, slight tilt, almost no deformation (~0.5%).
+            string pkg = "Bone_Root/Bone_Package";
+            AddLift(clip, boneMap, pkg, lag, new[] { 0.02f, 0.72f, 0.24f, -0.18f, 0.02f });
+            AddRotation(clip, boneMap, pkg, new[] { 0f, 0.33f, 0.58f, 0.82f, 1f }, new[] { 0.2f, -1.4f, 0f, 0.8f, 0.2f });
+            AddScale(clip, boneMap, pkg, "x", lag, new[] { 1f, 0.996f, 1f, 1.004f, 1f });
+            AddScale(clip, boneMap, pkg, "y", lag, new[] { 1f, 1.006f, 1f, 0.995f, 1f });
+
+            // 5. Legs: open the stride like a running hop, lift a little, stretch along the leg, then return.
+            //    Front leg spreads clockwise (foot forward/up), back leg counter-clockwise (foot back/up).
+            string legFront = "Bone_Root/Bone_Leg_Front";
+            string legBack = "Bone_Root/Bone_Leg_Back";
+            float[] legLift = { 0f, 0.14f, 0.03f, -0.04f, 0f };
+            float[] legStretch = { 1f, 1.035f, 1f, 0.985f, 1f };
+            AddLift(clip, boneMap, legFront, beat, legLift);
+            AddLift(clip, boneMap, legBack, beat, legLift);
+            AddRotation(clip, boneMap, legFront, beat, new[] { 0f, -5.0f, -0.6f, 1.4f, 0f });
+            AddRotation(clip, boneMap, legBack, beat, new[] { 0f, 6.0f, 0.6f, -1.6f, 0f });
+            AddScale(clip, boneMap, legFront, "x", beat, legStretch);
+            AddScale(clip, boneMap, legBack, "x", beat, legStretch);
 
             AnimationClipSettings settings = AnimationUtility.GetAnimationClipSettings(clip);
             settings.loopTime = true;
             AnimationUtility.SetAnimationClipSettings(clip, settings);
 
-            AssetDatabase.CreateAsset(clip, ClipPath);
+            if (isNew)
+            {
+                AssetDatabase.CreateAsset(clip, clipPath);
+            }
+            else
+            {
+                EditorUtility.SetDirty(clip);
+            }
             return clip;
+        }
+
+        private static Transform FindBone(Dictionary<string, Transform> boneMap, string path)
+        {
+            string name = path.Substring(path.LastIndexOf('/') + 1);
+            boneMap.TryGetValue(name, out Transform bone);
+            if (bone == null) Debug.LogError($"[TitleLogoSceneBuilder] Bone not found: {path}");
+            return bone;
+        }
+
+        /// <summary>Translate the bone along world-up (expressed in its parent's local space).</summary>
+        private static void AddLift(AnimationClip clip, Dictionary<string, Transform> boneMap, string path, float[] phases, float[] liftUnits)
+        {
+            Transform bone = FindBone(boneMap, path);
+            if (bone == null) return;
+            Vector3 rest = bone.localPosition;
+            Vector3 upLocal = bone.parent != null ? bone.parent.InverseTransformDirection(Vector3.up) : Vector3.up;
+
+            var xs = new float[liftUnits.Length];
+            var ys = new float[liftUnits.Length];
+            for (int i = 0; i < liftUnits.Length; i++)
+            {
+                xs[i] = rest.x + upLocal.x * liftUnits[i];
+                ys[i] = rest.y + upLocal.y * liftUnits[i];
+            }
+            SetPeriodicCurve(clip, path, "m_LocalPosition.x", phases, xs);
+            SetPeriodicCurve(clip, path, "m_LocalPosition.y", phases, ys);
+        }
+
+        private static void AddRotation(AnimationClip clip, Dictionary<string, Transform> boneMap, string path, float[] phases, float[] offsetDeg)
+        {
+            Transform bone = FindBone(boneMap, path);
+            if (bone == null) return;
+            float rest = bone.localEulerAngles.z;
+            var values = new float[offsetDeg.Length];
+            for (int i = 0; i < values.Length; i++) values[i] = rest + offsetDeg[i];
+            SetPeriodicCurve(clip, path, "localEulerAnglesRaw.z", phases, values);
+        }
+
+        private static void AddScale(AnimationClip clip, Dictionary<string, Transform> boneMap, string path, string axis, float[] phases, float[] values)
+        {
+            if (FindBone(boneMap, path) == null) return;
+            SetPeriodicCurve(clip, path, "m_LocalScale." + axis, phases, values);
+        }
+
+        /// <summary>
+        /// Loop-safe curve: phases are normalized (first 0, last 1, equal end values). Extremum keys get flat
+        /// tangents, the rest use wrap-around Catmull-Rom tangents so the loop seam has no hitch.
+        /// </summary>
+        private static void SetPeriodicCurve(AnimationClip clip, string relativePath, string propertyName, float[] phases, float[] values)
+        {
+            int n = phases.Length;
+            int period = n - 1; // last key duplicates the first
+            var keyframes = new Keyframe[n];
+            for (int i = 0; i < n; i++)
+            {
+                int k = i % period;
+                int prev = (k - 1 + period) % period;
+                int next = (k + 1) % period;
+
+                float tPrev = phases[prev] - (prev >= k ? 1f : 0f);
+                float tNext = phases[next] + (next <= k ? 1f : 0f);
+                float v = values[k];
+                float vPrev = values[prev];
+                float vNext = values[next];
+
+                bool isExtremum = (v >= vPrev && v >= vNext) || (v <= vPrev && v <= vNext);
+                float tangent = isExtremum ? 0f : (vNext - vPrev) / ((tNext - tPrev) * LoopDuration);
+
+                keyframes[i] = new Keyframe(phases[i] * LoopDuration, values[i], tangent, tangent);
+            }
+
+            var curve = new AnimationCurve(keyframes);
+            for (int i = 0; i < curve.length; i++)
+            {
+                AnimationUtility.SetKeyLeftTangentMode(curve, i, AnimationUtility.TangentMode.Free);
+                AnimationUtility.SetKeyRightTangentMode(curve, i, AnimationUtility.TangentMode.Free);
+            }
+
+            var binding = EditorCurveBinding.FloatCurve(relativePath, typeof(Transform), propertyName);
+            AnimationUtility.SetEditorCurve(clip, binding, curve);
         }
 
         private static AnimatorController CreateOrUpdateAnimatorController(string controllerPath, AnimationClip clip)
@@ -627,410 +1139,6 @@ namespace UISample.TitleLogo.Editor
 
             EditorUtility.SetDirty(controller);
             return controller;
-        }
-
-        private static void SetPeriodicCurve(AnimationClip clip, string relativePath, string propertyName, (float time, float value)[] keys)
-        {
-            var keyframes = new Keyframe[keys.Length];
-            for (int i = 0; i < keys.Length; i++)
-            {
-                keyframes[i] = new Keyframe(keys[i].time, keys[i].value);
-            }
-
-            var curve = new AnimationCurve(keyframes);
-            for (int i = 0; i < curve.length; i++)
-            {
-                AnimationUtility.SetKeyLeftTangentMode(curve, i, AnimationUtility.TangentMode.Auto);
-                AnimationUtility.SetKeyRightTangentMode(curve, i, AnimationUtility.TangentMode.Auto);
-            }
-
-            var binding = EditorCurveBinding.FloatCurve(relativePath, typeof(Transform), propertyName);
-            AnimationUtility.SetEditorCurve(clip, binding, curve);
-        }
-
-        private static Sprite ConfigureAndRigSingleCharacterSprite(string assetPath)
-        {
-            if (!File.Exists(assetPath))
-            {
-                Debug.LogError($"[TitleLogoSceneBuilder] Missing file: {assetPath}");
-                return null;
-            }
-
-            int w, h, minX, maxX, minY, maxY;
-            byte[] pngBytes = File.ReadAllBytes(assetPath);
-            var tempTex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            try
-            {
-                if (!tempTex.LoadImage(pngBytes))
-                {
-                    Debug.LogError($"[TitleLogoSceneBuilder] Failed to decode PNG: {assetPath}");
-                    return null;
-                }
-
-                w = tempTex.width;
-                h = tempTex.height;
-                Color32[] pixels = tempTex.GetPixels32();
-
-                minX = w;
-                maxX = -1;
-                minY = h;
-                maxY = -1;
-
-                for (int y = 0; y < h; y++)
-                {
-                    int rowOffset = y * w;
-                    for (int x = 0; x < w; x++)
-                    {
-                        if (pixels[rowOffset + x].a > 8)
-                        {
-                            if (x < minX) minX = x;
-                            if (x > maxX) maxX = x;
-                            if (y < minY) minY = y;
-                            if (y > maxY) maxY = y;
-                        }
-                    }
-                }
-
-                if (maxX < minX || maxY < minY)
-                {
-                    minX = 0;
-                    maxX = w - 1;
-                    minY = 0;
-                    maxY = h - 1;
-                }
-            }
-            finally
-            {
-                UnityEngine.Object.DestroyImmediate(tempTex);
-            }
-
-            float centerX = (minX + maxX) * 0.5f;
-            float boxW = Mathf.Max(1f, maxX - minX);
-            float boxH = Mathf.Max(1f, maxY - minY);
-            Vector2 pivotNorm = new Vector2(centerX / w, (float)minY / h);
-
-            var importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
-            if (importer == null)
-            {
-                return null;
-            }
-
-            importer.textureType = TextureImporterType.Sprite;
-            importer.spriteImportMode = SpriteImportMode.Single;
-            importer.alphaIsTransparency = true;
-            importer.mipmapEnabled = false;
-            importer.maxTextureSize = 4096;
-            importer.textureCompression = TextureImporterCompression.Uncompressed;
-
-            var settings = new TextureImporterSettings();
-            importer.ReadTextureSettings(settings);
-            settings.spriteMode = (int)SpriteImportMode.Single;
-            settings.spriteAlignment = (int)SpriteAlignment.Custom;
-            settings.spritePivot = pivotNorm;
-            settings.spritePixelsPerUnit = PixelsPerUnit;
-            settings.spriteGenerateFallbackPhysicsShape = false;
-            importer.SetTextureSettings(settings);
-            importer.SaveAndReimport();
-
-            // Rig 2D Skeleton (Bones + Grid Mesh + BoneWeights) via SpriteDataProviderFactories
-            var factory = new SpriteDataProviderFactories();
-            factory.Init();
-            ISpriteEditorDataProvider dataProvider = factory.GetSpriteEditorDataProviderFromObject(importer);
-            dataProvider.InitSpriteEditorDataProvider();
-
-            SpriteRect[] spriteRects = dataProvider.GetSpriteRects();
-            if (spriteRects == null || spriteRects.Length == 0)
-            {
-                Debug.LogError($"[TitleLogoSceneBuilder] No SpriteRect found for {assetPath}");
-                return AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
-            }
-
-            GUID spriteGuid = spriteRects[0].spriteID;
-            var boneProvider = dataProvider.GetDataProvider<ISpriteBoneDataProvider>();
-            var meshProvider = dataProvider.GetDataProvider<ISpriteMeshDataProvider>();
-
-            if (boneProvider != null && meshProvider != null)
-            {
-                var bones = new List<SpriteBone>
-                {
-                    new SpriteBone
-                    {
-                        name = "Bone_Root",
-                        guid = GUID.Generate().ToString(),
-                        position = Vector3.zero,
-                        rotation = Quaternion.identity,
-                        length = boxH * 0.16f,
-                        parentId = -1,
-                        color = new Color32(255, 190, 90, 255)
-                    },
-                    new SpriteBone
-                    {
-                        name = "Bone_Legs",
-                        guid = GUID.Generate().ToString(),
-                        position = new Vector3(0f, boxH * 0.08f, 0f),
-                        rotation = Quaternion.identity,
-                        length = boxH * 0.20f,
-                        parentId = 0,
-                        color = new Color32(120, 220, 140, 255)
-                    },
-                    new SpriteBone
-                    {
-                        name = "Bone_Torso",
-                        guid = GUID.Generate().ToString(),
-                        position = new Vector3(0f, boxH * 0.28f, 0f),
-                        rotation = Quaternion.identity,
-                        length = boxH * 0.24f,
-                        parentId = 0,
-                        color = new Color32(100, 180, 255, 255)
-                    },
-                    new SpriteBone
-                    {
-                        name = "Bone_Head",
-                        guid = GUID.Generate().ToString(),
-                        position = new Vector3(0f, boxH * 0.24f, 0f),
-                        rotation = Quaternion.identity,
-                        length = boxH * 0.22f,
-                        parentId = 2,
-                        color = new Color32(255, 130, 180, 255)
-                    },
-                    new SpriteBone
-                    {
-                        name = "Bone_Package",
-                        guid = GUID.Generate().ToString(),
-                        position = new Vector3(-boxW * 0.03f, boxH * 0.44f, 0f),
-                        rotation = Quaternion.identity,
-                        length = boxH * 0.22f,
-                        parentId = 2,
-                        color = new Color32(240, 210, 90, 255)
-                    }
-                };
-                boneProvider.SetBones(spriteGuid, bones);
-
-                // Build a clean regular grid mesh over padded bounding box
-                const int cols = 10;
-                const int rows = 16;
-                float pad = 24f;
-                float gridMinX = Mathf.Max(0f, minX - pad);
-                float gridMaxX = Mathf.Min(w, maxX + pad);
-                float gridMinY = Mathf.Max(0f, minY - pad);
-                float gridMaxY = Mathf.Min(h, maxY + pad);
-
-                int vertCountX = cols + 1;
-                int vertCountY = rows + 1;
-                var vertices = new Vertex2DMetaData[vertCountX * vertCountY];
-
-                for (int r = 0; r <= rows; r++)
-                {
-                    float ty = (float)r / rows;
-                    float py = Mathf.Lerp(gridMinY, gridMaxY, ty);
-                    float ny = Mathf.Clamp01((py - minY) / boxH);
-                    BoneWeight bw = ComputeSingleCharacterBoneWeight(ny);
-
-                    for (int c = 0; c <= cols; c++)
-                    {
-                        float tx = (float)c / cols;
-                        float px = Mathf.Lerp(gridMinX, gridMaxX, tx);
-                        int idx = r * vertCountX + c;
-                        vertices[idx] = new Vertex2DMetaData
-                        {
-                            position = new Vector2(px, py),
-                            boneWeight = bw
-                        };
-                    }
-                }
-
-                var indices = new int[cols * rows * 6];
-                int triCursor = 0;
-                for (int r = 0; r < rows; r++)
-                {
-                    for (int c = 0; c < cols; c++)
-                    {
-                        int v00 = r * vertCountX + c;
-                        int v10 = v00 + 1;
-                        int v01 = (r + 1) * vertCountX + c;
-                        int v11 = v01 + 1;
-
-                        indices[triCursor++] = v00;
-                        indices[triCursor++] = v10;
-                        indices[triCursor++] = v11;
-
-                        indices[triCursor++] = v00;
-                        indices[triCursor++] = v11;
-                        indices[triCursor++] = v01;
-                    }
-                }
-
-                var edgeList = new List<Vector2Int>(cols * 2 + rows * 2);
-                for (int c = 0; c < cols; c++)
-                {
-                    edgeList.Add(new Vector2Int(c, c + 1));
-                    int topRow = rows * vertCountX;
-                    edgeList.Add(new Vector2Int(topRow + c + 1, topRow + c));
-                }
-                for (int r = 0; r < rows; r++)
-                {
-                    int rightCol = cols;
-                    edgeList.Add(new Vector2Int(r * vertCountX + rightCol, (r + 1) * vertCountX + rightCol));
-                    edgeList.Add(new Vector2Int((r + 1) * vertCountX, r * vertCountX));
-                }
-
-                meshProvider.SetVertices(spriteGuid, vertices);
-                meshProvider.SetIndices(spriteGuid, indices);
-                meshProvider.SetEdges(spriteGuid, edgeList.ToArray());
-
-                dataProvider.Apply();
-                importer.SaveAndReimport();
-            }
-
-            return AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
-        }
-
-        private static BoneWeight ComputeSingleCharacterBoneWeight(float ny)
-        {
-            int b0;
-            int b1;
-            float t;
-
-            if (ny < 0.16f)
-            {
-                b0 = 0; // Bone_Root
-                b1 = 1; // Bone_Legs
-                t = Mathf.InverseLerp(0.00f, 0.16f, ny);
-            }
-            else if (ny < 0.38f)
-            {
-                b0 = 1; // Bone_Legs
-                b1 = 2; // Bone_Torso
-                t = Mathf.InverseLerp(0.16f, 0.38f, ny);
-            }
-            else if (ny < 0.66f)
-            {
-                b0 = 2; // Bone_Torso
-                b1 = 3; // Bone_Head
-                t = Mathf.InverseLerp(0.38f, 0.66f, ny);
-            }
-            else
-            {
-                b0 = 3; // Bone_Head
-                b1 = 4; // Bone_Package
-                t = Mathf.InverseLerp(0.66f, 0.92f, ny);
-            }
-
-            float w1 = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t));
-            float w0 = 1f - w1;
-            return new BoneWeight
-            {
-                boneIndex0 = b0,
-                weight0 = w0,
-                boneIndex1 = b1,
-                weight1 = w1
-            };
-        }
-
-        private static GameObject BuildSingleSkeletonHierarchy(
-            Sprite singleSprite,
-            out Dictionary<string, Transform> boneMap)
-        {
-            boneMap = new Dictionary<string, Transform>(StringComparer.Ordinal);
-
-            var root = new GameObject("TitleCharacterSingle");
-            root.AddComponent<Animator>();
-            var sg = root.AddComponent<SortingGroup>();
-            sg.sortingOrder = 10;
-            root.AddComponent<TitleSkeletonController>();
-
-            var sr = root.AddComponent<SpriteRenderer>();
-            sr.sprite = singleSprite;
-            sr.sortingOrder = 4;
-
-            var spriteSkin = root.AddComponent<SpriteSkin>();
-            SpriteBone[] spriteBones = singleSprite.GetBones();
-
-            if (spriteBones != null && spriteBones.Length > 0)
-            {
-                var boneTransforms = new Transform[spriteBones.Length];
-                for (int i = 0; i < spriteBones.Length; i++)
-                {
-                    SpriteBone sb = spriteBones[i];
-                    Transform parent = sb.parentId >= 0 && sb.parentId < i
-                        ? boneTransforms[sb.parentId]
-                        : root.transform;
-
-                    var boneGo = new GameObject(sb.name);
-                    boneGo.transform.SetParent(parent, false);
-                    boneGo.transform.localPosition = sb.position;
-                    boneGo.transform.localRotation = sb.rotation;
-                    boneGo.transform.localScale = Vector3.one;
-
-                    boneTransforms[i] = boneGo.transform;
-                    boneMap[sb.name] = boneGo.transform;
-                }
-
-                spriteSkin.SetRootBone(boneTransforms[0]);
-                spriteSkin.SetBoneTransforms(boneTransforms);
-                spriteSkin.autoRebind = true;
-            }
-            else
-            {
-                Debug.LogWarning("[TitleLogoSceneBuilder] Single character sprite has no SpriteBones; creating fallback Bone_Root.");
-                CreateBone("Bone_Root", root.transform, Vector3.zero, boneMap);
-            }
-
-            return root;
-        }
-
-        private static AnimationClip CreateSingleStretchLoopClip(Dictionary<string, Transform> boneMap)
-        {
-            var clip = new AnimationClip
-            {
-                name = "TitleCharacterSingle_StretchLoop",
-                frameRate = 60f,
-                wrapMode = WrapMode.Loop
-            };
-
-            float t0 = 0f;
-            float t1 = LoopDuration * 0.25f;
-            float t2 = LoopDuration * 0.50f;
-            float t3 = LoopDuration * 0.75f;
-            float t4 = LoopDuration;
-
-            // 1. Bone_Root: Volume-preserving Squash & Stretch around rest pivot
-            string rootPath = "Bone_Root";
-            SetPeriodicCurve(clip, rootPath, "m_LocalScale.x", new[] { (t0, 1.0225f), (t1, 0.9775f), (t2, 1.0225f), (t3, 0.9775f), (t4, 1.0225f) });
-            SetPeriodicCurve(clip, rootPath, "m_LocalScale.y", new[] { (t0, 0.975f), (t1, 1.0275f), (t2, 0.975f), (t3, 1.0275f), (t4, 0.975f) });
-
-            // 2. Bone_Legs: Subtle knee-bend squash
-            string legsPath = "Bone_Root/Bone_Legs";
-            SetPeriodicCurve(clip, legsPath, "localEulerAnglesRaw.z", new[] { (t0, -0.9f), (t1, 0.0f), (t2, 0.9f), (t3, 0.0f), (t4, -0.9f) });
-            SetPeriodicCurve(clip, legsPath, "m_LocalScale.y", new[] { (t0, 0.980f), (t1, 1.020f), (t2, 0.980f), (t3, 1.020f), (t4, 0.980f) });
-
-            // 3. Bone_Torso: Secondary squash & stretch + joyful sway
-            string torsoPath = "Bone_Root/Bone_Torso";
-            SetPeriodicCurve(clip, torsoPath, "m_LocalScale.x", new[] { (t0, 1.015f), (t1, 0.985f), (t2, 1.015f), (t3, 0.985f), (t4, 1.015f) });
-            SetPeriodicCurve(clip, torsoPath, "m_LocalScale.y", new[] { (t0, 0.985f), (t1, 1.0175f), (t2, 0.985f), (t3, 1.0175f), (t4, 0.985f) });
-            SetPeriodicCurve(clip, torsoPath, "localEulerAnglesRaw.z", new[] { (t0, -1.0f), (t1, 0.0f), (t2, 1.0f), (t3, 0.0f), (t4, -1.0f) });
-
-            // 4. Bone_Head: Follow-through nod & tilt
-            string headPath = "Bone_Root/Bone_Torso/Bone_Head";
-            SetPeriodicCurve(clip, headPath, "localEulerAnglesRaw.z", new[] { (t0, 1.25f), (t1, -0.25f), (t2, -1.25f), (t3, 0.25f), (t4, 1.25f) });
-            SetPeriodicCurve(clip, headPath, "m_LocalScale.y", new[] { (t0, 1.010f), (t1, 0.990f), (t2, 1.010f), (t3, 0.990f), (t4, 1.010f) });
-
-            // 5. Bone_Package: Subtle tilt + counter-compensated scale (~±0.4% effective deformation, near-rigid) around rest pivot
-            string pkgPath = "Bone_Root/Bone_Torso/Bone_Package";
-            float pkgSquashX = 1.004f / (1.0225f * 1.015f);
-            float pkgStretchX = 0.996f / (0.9775f * 0.985f);
-            float pkgSquashY = 0.996f / (0.975f * 0.985f);
-            float pkgStretchY = 1.004f / (1.0275f * 1.0175f);
-            SetPeriodicCurve(clip, pkgPath, "localEulerAnglesRaw.z", new[] { (t0, -0.9f), (t1, 0.45f), (t2, 0.9f), (t3, -0.45f), (t4, -0.9f) });
-            SetPeriodicCurve(clip, pkgPath, "m_LocalScale.x", new[] { (t0, pkgSquashX), (t1, pkgStretchX), (t2, pkgSquashX), (t3, pkgStretchX), (t4, pkgSquashX) });
-            SetPeriodicCurve(clip, pkgPath, "m_LocalScale.y", new[] { (t0, pkgSquashY), (t1, pkgStretchY), (t2, pkgSquashY), (t3, pkgStretchY), (t4, pkgSquashY) });
-
-            AnimationClipSettings settings = AnimationUtility.GetAnimationClipSettings(clip);
-            settings.loopTime = true;
-            AnimationUtility.SetAnimationClipSettings(clip, settings);
-
-            AssetDatabase.CreateAsset(clip, SingleClipPath);
-            return clip;
         }
 
         private static void EnsureEventSystem()

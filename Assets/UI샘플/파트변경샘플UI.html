@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>물류센터 타이쿤 - 3파트 시간대 전환 HUD 프로토타입</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@700;900&display=swap" rel="stylesheet" />
+  <style>
+    /* 난색 툰쉐이더(Warm Toon Shader) 기본 규칙: 그라데이션 & 블러 그림자 0% */
+    :root {
+      --bg-cream: #F4E8D1;
+      --panel-ivory: #FFFDF6;
+      --panel-beige: #EFE0C2;
+      --panel-kraft: #D9A76A;
+      --ink-brown: #3B271A;
+      --phase-am: #F5C242;
+      --phase-pm: #EA7628;
+      --phase-dawn: #2E4A62;
+      --accent-green: #589A48;
+      --accent-red: #D94E3B;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      background-color: var(--bg-cream);
+      color: var(--ink-brown);
+      font-family: 'Noto Sans KR', sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+
+    .font-toon {
+      font-family: 'Jua', 'Noto Sans KR', sans-serif;
+      letter-spacing: -0.02em;
+    }
+
+    /* 툰 외곽선 및 하드 오프셋 그림자 클래스 */
+    .toon-box {
+      background-color: var(--panel-ivory);
+      border: 4px solid var(--ink-brown);
+      box-shadow: 5px 5px 0px var(--ink-brown);
+    }
+
+    .toon-box-sm {
+      border: 3px solid var(--ink-brown);
+      box-shadow: 3px 3px 0px var(--ink-brown);
+    }
+
+    .toon-panel-beige {
+      background-color: var(--panel-beige);
+      border: 3px solid var(--ink-brown);
+      box-shadow: 4px 4px 0px var(--ink-brown);
+    }
+
+    .toon-panel-kraft {
+      background-color: var(--panel-kraft);
+      border: 3px solid var(--ink-brown);
+      box-shadow: 4px 4px 0px var(--ink-brown);
+    }
+
+    /* 촉각적 툰 버튼 */
+    .toon-btn {
+      border: 3px solid var(--ink-brown);
+      box-shadow: 0px 4px 0px var(--ink-brown);
+      transition: transform 0.08s ease, box-shadow 0.08s ease, background-color 0.12s ease;
+      cursor: pointer;
+    }
+
+    .toon-btn:hover {
+      transform: translateY(-1px);
+      box-shadow: 0px 5px 0px var(--ink-brown);
+    }
+
+    .toon-btn:active,
+    .toon-btn.is-pressed {
+      transform: translateY(3px);
+      box-shadow: 0px 1px 0px var(--ink-brown);
+    }
+
+    .toon-btn-active {
+      transform: translateY(2px);
+      box-shadow: 0px 2px 0px var(--ink-brown);
+      outline: 3px solid var(--ink-brown);
+      outline-offset: -6px;
+    }
+
+    /* 커스텀 슬라이더 (단색 + 툰 테두리) */
+    input[type="range"].toon-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 14px;
+      background: var(--panel-beige);
+      border: 3px solid var(--ink-brown);
+      border-radius: 999px;
+      outline: none;
+    }
+
+    input[type="range"].toon-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--phase-am);
+      border: 3px solid var(--ink-brown);
+      box-shadow: 2px 2px 0px var(--ink-brown);
+      cursor: pointer;
+    }
+
+    input[type="range"].toon-slider::-moz-range-thumb {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--phase-am);
+      border: 3px solid var(--ink-brown);
+      box-shadow: 2px 2px 0px var(--ink-brown);
+      cursor: pointer;
+    }
+
+    /* 배경 미세 격자 패턴 (단색 도트) */
+    .bg-toon-dots {
+      background-image: radial-gradient(#DFCEAE 2px, transparent 2px);
+      background-size: 20px 20px;
+    }
+
+    /* HUD 뱃지 팝업 바운스 */
+    @keyframes badgePop {
+      0% { transform: scale(0.85); }
+      55% { transform: scale(1.08); }
+      80% { transform: scale(0.97); }
+      100% { transform: scale(1); }
+    }
+    .animate-badge-pop {
+      animation: badgePop 0.35s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+  </style>
+</head>
+<body class="bg-toon-dots min-h-screen py-5 px-3 sm:px-6">
+  <div class="max-w-6xl mx-auto space-y-5">
+
+    <!-- 상단 헤더 & 사운드/단축키 안내 -->
+    <header class="toon-box rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div class="flex items-center gap-3.5">
+        <!-- 물류센터 시계 엠블럼 SVG -->
+        <div class="w-14 h-14 rounded-2xl bg-[#D9A76A] border-4 border-[#3B271A] shadow-[3px_3px_0_#3B271A] flex items-center justify-center shrink-0">
+          <svg width="34" height="34" viewBox="0 0 36 36" fill="none">
+            <circle cx="18" cy="19" r="13" fill="#FFFDF6" stroke="#3B271A" stroke-width="3.2"/>
+            <path d="M18 19V11" stroke="#EA7628" stroke-width="3.5" stroke-linecap="round"/>
+            <path d="M18 19L23.5 22" stroke="#3B271A" stroke-width="3.2" stroke-linecap="round"/>
+            <circle cx="18" cy="19" r="2.8" fill="#F5C242" stroke="#3B271A" stroke-width="2.2"/>
+            <rect x="14" y="2" width="8" height="4" rx="1.5" fill="#EA7628" stroke="#3B271A" stroke-width="2.4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2.5 py-0.5 text-xs font-black rounded-lg bg-[#EA7628] text-[#FFFDF6] border-2 border-[#3B271A]">WARM TOON HUD</span>
+            <span class="px-2.5 py-0.5 text-xs font-black rounded-lg bg-[#EFE0C2] text-[#3B271A] border-2 border-[#3B271A]">3-SHIFT CLOCK</span>
+          </div>
+          <h1 class="font-toon text-2xl sm:text-3xl text-[#3B271A] mt-1 leading-tight">
+            물류센터 3파트(오전·오후·새벽) 시간대 HUD 프로토타입
+          </h1>
+        </div>
+      </div>
+
+      <!-- 우측 사운드 토글 및 일차 카운터 -->
+      <div class="flex items-center gap-3 self-end md:self-center">
+        <div class="toon-box-sm rounded-xl bg-[#EFE0C2] px-3.5 py-2 flex items-center gap-2">
+          <span class="text-xs font-black opacity-80">누적 일차</span>
+          <span id="dayCounter" class="font-toon text-xl text-[#3B271A]">DAY 1</span>
+        </div>
+        <button id="soundToggleBtn" type="button" class="toon-btn rounded-xl bg-[#589A48] text-[#FFFDF6] px-4 py-2.5 font-toon text-base flex items-center gap-2">
+          <span id="soundIcon">🔊</span>
+          <span id="soundLabel">효과음 ON</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 상단 컨트롤 바: 파트 직접 선택 & 다음 시간대 전환(Space) -->
+    <section class="toon-panel-kraft rounded-2xl p-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3.5">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <span class="font-toon text-lg text-[#3B271A] bg-[#FFFDF6] px-3 py-1.5 rounded-xl border-3 border-[#3B271A] mr-1">
+          파트 직접 지정
+        </span>
+
+        <!-- 오전 버튼 -->
+        <button type="button" data-phase="0" class="phase-select-btn toon-btn rounded-xl bg-[#F5C242] text-[#3B271A] px-4 py-2.5 font-toon text-lg flex items-center gap-2">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="5.5" fill="#FFFDF6" stroke="#3B271A" stroke-width="2.6"/>
+            <path d="M12 2V4.5M12 19.5V22M2 12H4.5M19.5 12H22M4.9 4.9L6.7 6.7M17.3 17.3L19.1 19.1M19.1 4.9L17.3 6.7M6.7 17.3L4.9 19.1" stroke="#3B271A" stroke-width="2.5" stroke-linecap="round"/>
+          </svg>
+          <span>오전 (AM)</span>
+        </button>
+
+        <!-- 오후 버튼 -->
+        <button type="button" data-phase="1" class="phase-select-btn toon-btn rounded-xl bg-[#EA7628] text-[#FFFDF6] px-4 py-2.5 font-toon text-lg flex items-center gap-2">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <path d="M4 8.5L12 4.5L20 8.5V16.5L12 20.5L4 16.5V8.5Z" fill="#F5C242" stroke="#3B271A" stroke-width="2.4" stroke-linejoin="round"/>
+            <path d="M4 8.5L12 12.5L20 8.5M12 12.5V20.5" stroke="#3B271A" stroke-width="2.4" stroke-linejoin="round"/>
+          </svg>
+          <span>오후 (PM)</span>
+        </button>
+
+        <!-- 새벽 버튼 -->
+        <button type="button" data-phase="2" class="phase-select-btn toon-btn rounded-xl bg-[#2E4A62] text-[#FFFDF6] px-4 py-2.5 font-toon text-lg flex items-center gap-2">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+            <path d="M19.5 14.5C18.2 15.1 16.7 15.4 15.1 15.4C10.1 15.4 6.1 11.4 6.1 6.4C6.1 4.8 6.5 3.3 7.2 2C4.1 3.4 2 6.5 2 10.2C2 15.2 6.1 19.3 11.1 19.3C14.8 19.3 18 17.3 19.5 14.5Z" fill="#F5C242" stroke="#3B271A" stroke-width="2.3" stroke-linejoin="round"/>
+            <circle cx="18.5" cy="5.5" r="1.5" fill="#FFFDF6"/>
+          </svg>
+          <span>새벽 (DAWN)</span>
+        </button>
+      </div>
+
+      <!-- 다음 시간대 전환 메인 액션 버튼 -->
+      <button id="nextPhaseBtn" type="button" class="toon-btn rounded-xl bg-[#FFFDF6] hover:bg-[#FFF8E2] text-[#3B271A] px-6 py-3 font-toon text-xl flex items-center justify-center gap-2.5">
+        <span class="px-2 py-0.5 text-xs font-black rounded-md bg-[#3B271A] text-[#F5C242]">SPACE</span>
+        <span>다음 시간대 전환</span>
+        <span class="text-xl">➔</span>
+      </button>
+    </section>
+
+    <!-- 메인 비교 영역: 방식 A vs 방식 B -->
+    <main class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+      <!-- ========================================================= -->
+      <!-- 방식 A: 호(Arc) 회전 + 중앙 고정 시침 방식                    -->
+      <!-- ========================================================= -->
+      <article class="toon-box rounded-3xl p-5 flex flex-col justify-between">
+        <div>
+          <!-- 카드 타이틀 헤더 -->
+          <div class="flex items-start justify-between gap-2 pb-3 border-b-4 border-[#3B271A]">
+            <div>
+              <span class="inline-block px-2.5 py-0.5 rounded-lg bg-[#F5C242] border-2 border-[#3B271A] text-xs font-black mb-1">
+                CONCEPT A · 회전 다이얼 방식
+              </span>
+              <h2 class="font-toon text-2xl text-[#3B271A]">
+                호(Arc) 회전 + 중앙 고정 시침
+              </h2>
+            </div>
+            <button id="replayABtn" type="button" class="toon-btn rounded-xl bg-[#EFE0C2] px-3 py-1.5 font-toon text-sm shrink-0">
+              ↻ 단독 리플레이
+            </button>
+          </div>
+
+          <p class="text-sm font-bold text-[#5A3E2B] mt-3 leading-relaxed">
+            하단 중앙의 <span class="underline decoration-2 decoration-[#EA7628]">시침은 12시 정중앙에 고정</span>되고, 내부의 3파트(각 120°) 휠 다이얼이 누적 회전하며 현재 파트를 시침 아래로 맞춥니다.
+          </p>
+
+          <!-- 실제 게임 화면 모사 HUD 스테이지 A -->
+          <div class="mt-4 rounded-2xl bg-[#EFE0C2] border-4 border-[#3B271A] p-4 relative overflow-hidden">
+            <!-- 상단 미니 게임 상태바 데코 -->
+            <div class="flex items-center justify-between text-xs font-black mb-2">
+              <span class="px-2.5 py-1 rounded-lg bg-[#FFFDF6] border-2 border-[#3B271A]">📦 출고 목표: 42 / 60</span>
+              <span id="stageStatusA" class="px-2.5 py-1 rounded-lg bg-[#F5C242] border-2 border-[#3B271A] text-[#3B271A]">
+                오전 · 집하 시작
+              </span>
+            </div>
+
+            <!-- SVG HUD 그래픽 (방식 A) -->
+            <div class="w-full flex flex-col items-center justify-center pt-1 pb-2">
+              <svg id="svgConceptA" viewBox="0 0 420 245" class="w-full max-w-[400px] h-auto overflow-visible">
+                <defs>
+                  <!-- 반원형 HUD 창(Window) 클립 패스 -->
+                  <clipPath id="arcWindowClipA">
+                    <path d="M 46 196 A 164 164 0 0 1 374 196 L 284 196 A 74 74 0 0 0 136 196 Z" />
+                  </clipPath>
+                </defs>
+
+                <!-- 외곽 크라프트 툰 하우징 (하드 오프셋 쉐도우 포함) -->
+                <path d="M 35 202 A 175 175 0 0 1 385 202 L 292 202 A 82 82 0 0 0 128 202 Z"
+                      fill="#3B271A" transform="translate(5, 6)" />
+                <path d="M 35 202 A 175 175 0 0 1 385 202 L 292 202 A 82 82 0 0 0 128 202 Z"
+                      fill="#D9A76A" stroke="#3B271A" stroke-width="4.5" stroke-linejoin="round" />
+
+                <!-- 클리핑된 회전 휠 영역 -->
+                <g clip-path="url(#arcWindowClipA)">
+                  <!-- 내부 배경 원판 -->
+                  <circle cx="210" cy="196" r="170" fill="#FFFDF6" />
+
+                  <!-- 회전하는 3파트 휠 그룹 (피벗: 210, 196) -->
+                  <g id="wheelGroupA">
+                    <!-- JS에서 3등분(각 120도) 섹터 및 아이콘/텍스트를 정밀 생성 -->
+                  </g>
+
+                  <!-- 안쪽 반원 테두리 그림자 라인 -->
+                  <path d="M 46 196 A 164 164 0 0 1 374 196" fill="none" stroke="#3B271A" stroke-width="4" />
+                </g>
+
+                <!-- 내부 아치 창 외곽선 다시 그리기 (깔끔한 툰 마감) -->
+                <path d="M 46 196 A 164 164 0 0 1 374 196 L 284 196 A 74 74 0 0 0 136 196 Z"
+                      fill="none" stroke="#3B271A" stroke-width="4.5" stroke-linejoin="round" />
+
+                <!-- 상단 12시 방향 고정 인덱스 마커 (역삼각형) -->
+                <polygon points="210,45 198,24 222,24" fill="#D94E3B" stroke="#3B271A" stroke-width="3.5" stroke-linejoin="round" />
+
+                <!-- 중앙 고정 시침 (12시 수직 고정, 충격 시 미세 진동만 반응) -->
+                <g id="fixedNeedleA">
+                  <!-- 시침 하드 쉐도우 -->
+                  <polygon points="213,56 203,182 223,182" fill="#3B271A" />
+                  <!-- 시침 본체 -->
+                  <polygon points="210,52 200,180 220,180" fill="#FFFDF6" stroke="#3B271A" stroke-width="4" stroke-linejoin="round" />
+                  <!-- 시침 중앙 스트라이프 -->
+                  <line x1="210" y1="74" x2="210" y2="162" stroke="#D94E3B" stroke-width="4" stroke-linecap="round" />
+                </g>
+
+                <!-- 하단 중앙 피벗 & 현재 파트명 명판 -->
+                <g>
+                  <!-- 반원 피벗 베이스 -->
+                  <path d="M 144 202 A 66 66 0 0 1 276 202 Z" fill="#EFE0C2" stroke="#3B271A" stroke-width="4.5" stroke-linejoin="round" />
+                  <!-- 리벳 볼트 장식 -->
+                  <circle cx="164" cy="190" r="4" fill="#D9A76A" stroke="#3B271A" stroke-width="2.2" />
+                  <circle cx="256" cy="190" r="4" fill="#D9A76A" stroke="#3B271A" stroke-width="2.2" />
+                  <!-- 중앙 피벗 캡 -->
+                  <circle cx="210" cy="182" r="14" fill="#F5C242" stroke="#3B271A" stroke-width="4" />
+                  <circle cx="210" cy="182" r="5" fill="#3B271A" />
+                </g>
+
+                <!-- 하단 통합 파트 라벨 배지 -->
+                <g transform="translate(135, 204)">
+                  <rect x="3" y="4" width="150" height="34" rx="10" fill="#3B271A" />
+                  <rect id="badgeRectA" x="0" y="0" width="150" height="34" rx="10" fill="#F5C242" stroke="#3B271A" stroke-width="3.5" />
+                  <text id="badgeTextA" x="75" y="23" text-anchor="middle" font-family="'Jua', sans-serif" font-size="18" fill="#3B271A">
+                    오전 · AM
+                  </text>
+                </g>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- 하단 트윈/구현 가이드 요약 -->
+        <div class="mt-4 toon-panel-beige rounded-2xl p-3.5 text-xs space-y-1.5">
+          <div class="flex items-center justify-between font-black text-[#3B271A]">
+            <span>🛠 엔진 구현 핵심 (Unity / DOTween)</span>
+            <span class="px-2 py-0.5 rounded bg-[#FFFDF6] border-2 border-[#3B271A]">누적 각도 방식</span>
+          </div>
+          <p class="font-bold text-[#4D3423] leading-relaxed">
+            • 휠 Z회전값을 매 전환마다 <code class="bg-[#FFFDF6] px-1.5 py-0.5 rounded border border-[#3B271A]">targetAngle -= 120f</code> 누적하여 항상 한 방향으로 묵직하게 순환.<br/>
+            • <code class="bg-[#FFFDF6] px-1.5 py-0.5 rounded border border-[#3B271A]">Ease.InBack</code>(뒤로 땡김) → <code class="bg-[#FFFDF6] px-1.5 py-0.5 rounded border border-[#3B271A]">Ease.OutBack</code>(튕기며 안착) 시퀀스 조합 추천.
+          </p>
+        </div>
+      </article>
+
+      <!-- ========================================================= -->
+      <!-- 방식 B: 고정 호(Arc) + 중앙 시침(Needle) 회전 방식          -->
+      <!-- ========================================================= -->
+      <article class="toon-box rounded-3xl p-5 flex flex-col justify-between">
+        <div>
+          <!-- 카드 타이틀 헤더 -->
+          <div class="flex items-start justify-between gap-2 pb-3 border-b-4 border-[#3B271A]">
+            <div>
+              <span class="inline-block px-2.5 py-0.5 rounded-lg bg-[#EA7628] text-[#FFFDF6] border-2 border-[#3B271A] text-xs font-black mb-1">
+                CONCEPT B · 회전 시침 게이지 방식
+              </span>
+              <h2 class="font-toon text-2xl text-[#3B271A]">
+                고정 호(Arc) + 중앙 시침 회전
+              </h2>
+            </div>
+            <button id="replayBBtn" type="button" class="toon-btn rounded-xl bg-[#EFE0C2] px-3 py-1.5 font-toon text-sm shrink-0">
+              ↻ 단독 리플레이
+            </button>
+          </div>
+
+          <p class="text-sm font-bold text-[#5A3E2B] mt-3 leading-relaxed">
+            좌(-55°)·중(0°)·우(+55°) 3칸으로 나뉜 <span class="underline decoration-2 decoration-[#EA7628]">호 게이지판은 고정</span>되고, 중앙 시침이 반동 후 목표 파트를 짚어줍니다. 새벽→오전 시 태엽이 풀리듯 복귀합니다.
+          </p>
+
+          <!-- 실제 게임 화면 모사 HUD 스테이지 B -->
+          <div class="mt-4 rounded-2xl bg-[#EFE0C2] border-4 border-[#3B271A] p-4 relative overflow-hidden">
+            <!-- 상단 미니 게임 상태바 데코 -->
+            <div class="flex items-center justify-between text-xs font-black mb-2">
+              <span class="px-2.5 py-1 rounded-lg bg-[#FFFDF6] border-2 border-[#3B271A]">🚚 배차 대기: 3대</span>
+              <span id="stageStatusB" class="px-2.5 py-1 rounded-lg bg-[#F5C242] border-2 border-[#3B271A] text-[#3B271A]">
+                오전 · 집하 시작
+              </span>
+            </div>
+
+            <!-- SVG HUD 그래픽 (방식 B) -->
+            <div class="w-full flex flex-col items-center justify-center pt-1 pb-2">
+              <svg id="svgConceptB" viewBox="0 0 420 245" class="w-full max-w-[400px] h-auto overflow-visible">
+                <!-- 외곽 크라프트 툰 프레임 (하드 오프셋 쉐도우 포함) -->
+                <path d="M 35 202 A 175 175 0 0 1 385 202 L 292 202 A 82 82 0 0 0 128 202 Z"
+                      fill="#3B271A" transform="translate(5, 6)" />
+                <path d="M 35 202 A 175 175 0 0 1 385 202 L 292 202 A 82 82 0 0 0 128 202 Z"
+                      fill="#D9A76A" stroke="#3B271A" stroke-width="4.5" stroke-linejoin="round" />
+
+                <!-- 고정된 3개 부채꼴 섹터 그룹 (JS에서 정밀 좌표로 렌더링) -->
+                <g id="fixedSectorsGroupB"></g>
+
+                <!-- 섹터 외곽 및 경계 눈금 오버레이 -->
+                <path d="M 46 196 A 164 164 0 0 1 374 196 L 284 196 A 74 74 0 0 0 136 196 Z"
+                      fill="none" stroke="#3B271A" stroke-width="4.5" stroke-linejoin="round" />
+
+                <!-- 회전하는 기계식 시침 (피벗: 210, 196) -->
+                <g id="rotatingNeedleB" transform="rotate(-55 210 196)">
+                  <!-- 시침 하드 오프셋 그림자 -->
+                  <g transform="translate(4, 5)">
+                    <polygon points="210,50 197,184 223,184" fill="#3B271A" />
+                    <polygon points="210,42 202,64 218,64" fill="#3B271A" />
+                  </g>
+                  <!-- 시침 본체 (아이보리 + 굵은 에스프레소 테두리) -->
+                  <polygon points="210,50 197,184 223,184" fill="#FFFDF6" stroke="#3B271A" stroke-width="4" stroke-linejoin="round" />
+                  <!-- 시침 끝 화살촉 포인트 -->
+                  <polygon points="210,40 201,64 219,64" fill="#D94E3B" stroke="#3B271A" stroke-width="3.5" stroke-linejoin="round" />
+                  <!-- 시침 중앙 리벳 라인 -->
+                  <line x1="210" y1="74" x2="210" y2="162" stroke="#3B271A" stroke-width="3.5" stroke-linecap="round" />
+                </g>
+
+                <!-- 하단 중앙 피벗 커버 -->
+                <g>
+                  <path d="M 144 202 A 66 66 0 0 1 276 202 Z" fill="#EFE0C2" stroke="#3B271A" stroke-width="4.5" stroke-linejoin="round" />
+                  <circle cx="164" cy="190" r="4" fill="#D9A76A" stroke="#3B271A" stroke-width="2.2" />
+                  <circle cx="256" cy="190" r="4" fill="#D9A76A" stroke="#3B271A" stroke-width="2.2" />
+                  <circle cx="210" cy="182" r="15" fill="#EA7628" stroke="#3B271A" stroke-width="4" />
+                  <circle cx="210" cy="182" r="5.5" fill="#FFFDF6" stroke="#3B271A" stroke-width="2.5" />
+                </g>
+
+                <!-- 하단 통합 파트 라벨 배지 -->
+                <g transform="translate(135, 204)">
+                  <rect x="3" y="4" width="150" height="34" rx="10" fill="#3B271A" />
+                  <rect id="badgeRectB" x="0" y="0" width="150" height="34" rx="10" fill="#F5C242" stroke="#3B271A" stroke-width="3.5" />
+                  <text id="badgeTextB" x="75" y="23" text-anchor="middle" font-family="'Jua', sans-serif" font-size="18" fill="#3B271A">
+                    오전 · AM
+                  </text>
+                </g>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <!-- 하단 트윈/구현 가이드 요약 -->
+        <div class="mt-4 toon-panel-beige rounded-2xl p-3.5 text-xs space-y-1.5">
+          <div class="flex items-center justify-between font-black text-[#3B271A]">
+            <span>🛠 엔진 구현 핵심 (Unity / DOTween)</span>
+            <span class="px-2 py-0.5 rounded bg-[#FFFDF6] border-2 border-[#3B271A]">왕복 게이지 방식</span>
+          </div>
+          <p class="font-bold text-[#4D3423] leading-relaxed">
+            • 오전(<code class="bg-[#FFFDF6] px-1 rounded border border-[#3B271A]">+55°</code>) → 오후(<code class="bg-[#FFFDF6] px-1 rounded border border-[#3B271A]">0°</code>) → 새벽(<code class="bg-[#FFFDF6] px-1 rounded border border-[#3B271A]">-55°</code>) 직관적 좌→우 진행.<br/>
+            • 새벽→오전 복귀 시 큰 각도(110°)를 가로지르며 <code class="bg-[#FFFDF6] px-1.5 py-0.5 rounded border border-[#3B271A]">Ease.OutElastic</code>으로 경쾌한 태엽 복귀감 연출.
+          </p>
+        </div>
+      </article>
+    </main>
+
+    <!-- 하단 물리 연출 튜너 패널 -->
+    <section class="toon-box rounded-3xl p-5">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b-4 border-[#3B271A]">
+        <div>
+          <span class="px-2.5 py-0.5 text-xs font-black rounded-lg bg-[#3B271A] text-[#F5C242]">JUICE & FEEL TUNER</span>
+          <h3 class="font-toon text-xl sm:text-2xl text-[#3B271A] mt-1">
+            회전 손맛(Anticipation → Snap → Spring Bounce) 실시간 튜너
+          </h3>
+        </div>
+
+        <!-- 물리 프리셋 버튼 그룹 -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" data-preset="bouncy" class="preset-btn toon-btn rounded-xl bg-[#F5C242] px-3.5 py-2 font-toon text-sm">
+            ✨ 경쾌한 툰 탄성
+          </button>
+          <button type="button" data-preset="heavy" class="preset-btn toon-btn rounded-xl bg-[#EFE0C2] px-3.5 py-2 font-toon text-sm">
+            ⚙️ 묵직한 태엽 기계
+          </button>
+          <button type="button" data-preset="snappy" class="preset-btn toon-btn rounded-xl bg-[#EFE0C2] px-3.5 py-2 font-toon text-sm">
+            ⚡ 빠른 아케이드 스냅
+          </button>
+        </div>
+      </div>
+
+      <!-- 3개 슬라이더 컨트롤 -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-5 mt-4">
+        <!-- 1. 뒤로 땡김 각도 (Anticipation) -->
+        <div class="toon-panel-beige rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-2">
+            <label for="anticipationSlider" class="font-toon text-base text-[#3B271A]">
+              1. 뒤로 땡김 (Anticipation)
+            </label>
+            <span id="anticipationVal" class="px-2.5 py-0.5 rounded-lg bg-[#FFFDF6] border-2 border-[#3B271A] font-black text-sm">
+              14°
+            </span>
+          </div>
+          <input id="anticipationSlider" type="range" min="0" max="30" step="1" value="14" class="toon-slider" />
+          <p class="text-xs font-bold text-[#5A3E2B] mt-2">
+            회전 출발 직전 반대 방향으로 살짝 웅크리며 힘을 모으는 각도
+          </p>
+        </div>
+
+        <!-- 2. 탄성/바운스 강도 (Overshoot & Bounce) -->
+        <div class="toon-panel-beige rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-2">
+            <label for="bounceSlider" class="font-toon text-base text-[#3B271A]">
+              2. 튕김 탄성 (Spring Bounce)
+            </label>
+            <span id="bounceVal" class="px-2.5 py-0.5 rounded-lg bg-[#FFFDF6] border-2 border-[#3B271A] font-black text-sm">
+              65%
+            </span>
+          </div>
+          <input id="bounceSlider" type="range" min="10" max="100" step="5" value="65" class="toon-slider" />
+          <p class="text-xs font-bold text-[#5A3E2B] mt-2">
+            목표 지점을 살짝 지나친 뒤 용수철처럼 반동하며 안착하는 강도
+          </p>
+        </div>
+
+        <!-- 3. 전체 전환 시간 (Duration) -->
+        <div class="toon-panel-beige rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-2">
+            <label for="durationSlider" class="font-toon text-base text-[#3B271A]">
+              3. 전체 전환 시간 (Duration)
+            </label>
+            <span id="durationVal" class="px-2.5 py-0.5 rounded-lg bg-[#FFFDF6] border-2 border-[#3B271A] font-black text-sm">
+              0.68s
+            </span>
+          </div>
+          <input id="durationSlider" type="range" min="0.35" max="1.20" step="0.05" value="0.68" class="toon-slider" />
+          <p class="text-xs font-bold text-[#5A3E2B] mt-2">
+            땡김부터 최종 고정까지 걸리는 총 시간 (0.55~0.75초 권장)
+          </p>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    /**
+     * 물류센터 타이쿤 - 3파트(오전/오후/새벽) 시간대 전환 HUD 인터랙티브 프로토타입
+     * - 방식 A: 호(Arc) 3등분 휠 회전 + 중앙 12시 고정 시침
+     * - 방식 B: 고정 3등분 호(Arc) 게이지 + 중앙 회전 시침
+     * - 물리 엔진: Anticipation(뒤로 땡김) -> Fast Snap(급회전) -> Damped Spring Overshoot(과회전 탄성 안착)
+     */
+
+    // =========================================================================
+    // 1. 데이터 및 아트 디렉션 정의
+    // =========================================================================
+    const PHASES = [
+      {
+        id: 0,
+        key: 'AM',
+        name: '오전',
+        badgeText: '오전 · AM',
+        statusText: '오전 · 집하 및 상차',
+        color: '#F5C242',
+        textColor: '#3B271A',
+        needleAngleB: -55, // 방식 B 시침 목표 각도 (좌측)
+      },
+      {
+        id: 1,
+        key: 'PM',
+        name: '오후',
+        badgeText: '오후 · PM',
+        statusText: '오후 · 물량 피크 타임',
+        color: '#EA7628',
+        textColor: '#FFFDF6',
+        needleAngleB: 0,   // 방식 B 시침 목표 각도 (중앙)
+      },
+      {
+        id: 2,
+        key: 'DAWN',
+        name: '새벽',
+        badgeText: '새벽 · DAWN',
+        statusText: '새벽 · 야간 정산 및 정비',
+        color: '#2E4A62',
+        textColor: '#FFFDF6',
+        needleAngleB: 55,  // 방식 B 시침 목표 각도 (우측)
+      }
+    ];
+
+    // 물리 파라미터 상태
+    const physicsConfig = {
+      anticipationDeg: 14, // 뒤로 땡기는 기본 각도
+      bounceStrength: 0.65, // 0.1 ~ 1.0
+      durationSec: 0.68,    // 전체 애니메이션 시간 (초)
+    };
+
+    // 현재 시간대 및 누적 회전 상태
+    let currentPhaseIndex = 0;
+    let dayCount = 1;
+    let soundEnabled = true;
+
+    // 방식 A 상태: 휠의 현재 각도 (0: 오전이 12시, -120: 오후가 12시, -240: 새벽이 12시 ...)
+    let currentAngleA = 0;
+    let animFrameA = null;
+
+    // 방식 B 상태: 시침의 현재 각도 (-55: 오전, 0: 오후, +55: 새벽)
+    let currentAngleB = -55;
+    let animFrameB = null;
+
+    // =========================================================================
+    // 2. Web Audio API 기계식 태엽/딸깍(Ratchet & Tick) 사운드 합성기
+    // =========================================================================
+    let audioCtx = null;
+
+    function ensureAudioContext() {
+      if (!soundEnabled) return null;
+      if (!audioCtx) {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          audioCtx = new AudioContextClass();
+        }
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+      return audioCtx;
+    }
+
+    // 뒤로 땡길 때 태엽 감기는 소리 (작고 높은 나무/기어 틱)
+    function playWindupSound() {
+      const ctx = ensureAudioContext();
+      if (!ctx) return;
+
+      const now = ctx.currentTime;
+      [0, 0.045].forEach((offset, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520 + idx * 140, now + offset);
+        osc.frequency.exponentialRampToValueAtTime(280, now + offset + 0.035);
+
+        gain.gain.setValueAtTime(0.14, now + offset);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.035);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + offset);
+        osc.stop(now + offset + 0.04);
+      });
+    }
+
+    // 회전 중 기어 넘어가는 틱 소리
+    function playRatchetTick(pitch = 680, volume = 0.09) {
+      const ctx = ensureAudioContext();
+      if (!ctx) return;
+
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(190, now + 0.025);
+
+      gain.gain.setValueAtTime(volume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.03);
+    }
+
+    // 목표 지점에 탁! 하고 걸리며 안착하는 묵직한 래치 임팩트음
+    function playLatchClack(phaseIndex) {
+      const ctx = ensureAudioContext();
+      if (!ctx) return;
+
+      const now = ctx.currentTime;
+      // 파트별 살짝 다른 종/차임 톤을 섞어 청각적 구분감 제공
+      const chimeFreqs = [660, 554.37, 440]; // 오전(밝음), 오후(중간), 새벽(차분)
+
+      // 1) 기계식 걸쇠 턱! 소리
+      const thudOsc = ctx.createOscillator();
+      const thudGain = ctx.createGain();
+      thudOsc.type = 'triangle';
+      thudOsc.frequency.setValueAtTime(240, now);
+      thudOsc.frequency.exponentialRampToValueAtTime(68, now + 0.09);
+
+      thudGain.gain.setValueAtTime(0.28, now);
+      thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+
+      thudOsc.connect(thudGain);
+      thudGain.connect(ctx.destination);
+      thudOsc.start(now);
+      thudOsc.stop(now + 0.1);
+
+      // 2) 경쾌한 툰 벨/차임 하모닉스
+      const bellOsc = ctx.createOscillator();
+      const bellGain = ctx.createGain();
+      bellOsc.type = 'sine';
+      bellOsc.frequency.setValueAtTime(chimeFreqs[phaseIndex], now);
+      bellOsc.frequency.exponentialRampToValueAtTime(chimeFreqs[phaseIndex] * 1.01, now + 0.22);
+
+      bellGain.gain.setValueAtTime(0.13, now);
+      bellGain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+
+      bellOsc.connect(bellGain);
+      bellGain.connect(ctx.destination);
+      bellOsc.start(now);
+      bellOsc.stop(now + 0.25);
+    }
+
+    // =========================================================================
+    // 3. SVG 기하학 빌더 (단색 툰쉐이더 파트 섹터 & 아이콘 생성)
+    // =========================================================================
+    function polarToCartesian(cx, cy, r, angleDegFromTop) {
+      // 0도 = 12시 방향 (위쪽), 시계 방향이 양수(+)
+      const rad = ((angleDegFromTop - 90) * Math.PI) / 180;
+      return {
+        x: cx + r * Math.cos(rad),
+        y: cy + r * Math.sin(rad),
+      };
+    }
+
+    function createDonutSectorPath(cx, cy, rOuter, rInner, startDeg, endDeg) {
+      const p1 = polarToCartesian(cx, cy, rOuter, startDeg);
+      const p2 = polarToCartesian(cx, cy, rOuter, endDeg);
+      const p3 = polarToCartesian(cx, cy, rInner, endDeg);
+      const p4 = polarToCartesian(cx, cy, rInner, startDeg);
+      const largeArc = Math.abs(endDeg - startDeg) > 180 ? 1 : 0;
+
+      return [
+        `M ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`,
+        `A ${rOuter} ${rOuter} 0 ${largeArc} 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`,
+        `L ${p3.x.toFixed(2)} ${p3.y.toFixed(2)}`,
+        `A ${rInner} ${rInner} 0 ${largeArc} 0 ${p4.x.toFixed(2)} ${p4.y.toFixed(2)}`,
+        'Z'
+      ].join(' ');
+    }
+
+    // 각 시간대별 툰 아이콘 SVG 마크업 반환
+    function getPhaseIconMarkup(phaseId) {
+      if (phaseId === 0) {
+        // 오전: 해 아이콘
+        return `
+          <circle cx="0" cy="0" r="10" fill="#FFFDF6" stroke="#3B271A" stroke-width="3"/>
+          <path d="M0 -16V-12.5M0 12.5V16M-16 0H-12.5M12.5 0H16M-11.3 -11.3L-8.8 -8.8M8.8 8.8L11.3 11.3M11.3 -11.3L8.8 -8.8M-8.8 8.8L-11.3 11.3"
+                stroke="#3B271A" stroke-width="2.8" stroke-linecap="round"/>
+        `;
+      } else if (phaseId === 1) {
+        // 오후: 택배 박스 + 오후 태양 아이콘
+        return `
+          <polygon points="0,-13 13,-6.5 13,6.5 0,13 -13,6.5 -13,-6.5" fill="#F5C242" stroke="#3B271A" stroke-width="2.8" stroke-linejoin="round"/>
+          <polyline points="-13,-6.5 0,0 13,-6.5" fill="none" stroke="#3B271A" stroke-width="2.6" stroke-linejoin="round"/>
+          <line x1="0" y1="0" x2="0" y2="13" stroke="#3B271A" stroke-width="2.6"/>
+        `;
+      } else {
+        // 새벽: 초승달 + 별 아이콘
+        return `
+          <path d="M 9 5 C 6.8 6.2 4.2 6.8 1.4 6.8 C -6.5 6.8 -12.8 0.5 -12.8 -7.4 C -12.8 -10 -12.1 -12.4 -10.9 -14.5 C -15.6 -12.2 -18.8 -7.3 -18.8 -1.6 C -18.8 6.4 -12.3 12.9 -4.3 12.9 C 1.5 12.9 6.6 9.6 9 5 Z"
+                transform="translate(4, 1)" fill="#F5C242" stroke="#3B271A" stroke-width="2.6" stroke-linejoin="round"/>
+          <polygon points="9,-10 10.6,-6.5 14,-5 10.6,-3.5 9,0 7.4,-3.5 4,-5 7.4,-6.5" fill="#FFFDF6"/>
+        `;
+      }
+    }
+
+    // 방식 A: 360도 3등분 휠 초기화
+    function buildWheelConceptA() {
+      const group = document.getElementById('wheelGroupA');
+      const cx = 210;
+      const cy = 196;
+      const rOuter = 164;
+      const rInner = 74;
+
+      let html = '';
+      // 0: 오전(중심 0도: -60~+60), 1: 오후(중심 120도: +60~+180), 2: 새벽(중심 240도: +180~+300)
+      PHASES.forEach((phase, idx) => {
+        const centerDeg = idx * 120;
+        const startDeg = centerDeg - 60;
+        const endDeg = centerDeg + 60;
+        const pathD = createDonutSectorPath(cx, cy, rOuter, rInner, startDeg, endDeg);
+
+        // 아이콘 및 텍스트 배치 좌표 (반지름 122 지점)
+        const iconPos = polarToCartesian(cx, cy, 130, centerDeg);
+        const labelPos = polarToCartesian(cx, cy, 98, centerDeg);
+
+        html += `
+          <g>
+            <path d="${pathD}" fill="${phase.color}" stroke="#3B271A" stroke-width="4" stroke-linejoin="round" />
+            <!-- 섹터 내부 장식 눈금 -->
+            ${[-30, 30].map(offset => {
+              const t1 = polarToCartesian(cx, cy, rOuter - 2, centerDeg + offset);
+              const t2 = polarToCartesian(cx, cy, rOuter - 12, centerDeg + offset);
+              return `<line x1="${t1.x.toFixed(1)}" y1="${t1.y.toFixed(1)}" x2="${t2.x.toFixed(1)}" y2="${t2.y.toFixed(1)}" stroke="#3B271A" stroke-width="3" stroke-linecap="round"/>`;
+            }).join('')}
+            <!-- 아이콘 (항상 바깥쪽을 향하도록 centerDeg 회전) -->
+            <g transform="translate(${iconPos.x.toFixed(2)}, ${iconPos.y.toFixed(2)}) rotate(${centerDeg})">
+              ${getPhaseIconMarkup(phase.id)}
+            </g>
+            <!-- 파트 텍스트 -->
+            <text x="${labelPos.x.toFixed(2)}" y="${labelPos.y.toFixed(2)}"
+                  transform="rotate(${centerDeg}, ${labelPos.x.toFixed(2)}, ${labelPos.y.toFixed(2)})"
+                  text-anchor="middle" dominant-baseline="middle"
+                  font-family="'Jua', sans-serif" font-size="19" fill="${phase.textColor}">
+              ${phase.name}
+            </text>
+          </g>
+        `;
+      });
+
+      group.innerHTML = html;
+    }
+
+    // 방식 B: 고정 반원 3등분 호 게이지 초기화 (-90도 ~ +90도 구간을 60도씩 3분할)
+    function buildArcConceptB() {
+      const group = document.getElementById('fixedSectorsGroupB');
+      const cx = 210;
+      const cy = 196;
+      const rOuter = 164;
+      const rInner = 74;
+
+      // 3개 구간: [-90, -30] (중심 -60 -> 시침 -55도), [-30, +30] (중심 0도), [+30, +90] (중심 +60 -> 시침 +55도)
+      const ranges = [
+        { start: -90, end: -30, center: -56 },
+        { start: -30, end: 30,  center: 0 },
+        { start: 30,  end: 90,  center: 56 },
+      ];
+
+      let html = '';
+      PHASES.forEach((phase, idx) => {
+        const { start, end, center } = ranges[idx];
+        const pathD = createDonutSectorPath(cx, cy, rOuter, rInner, start, end);
+        const iconPos = polarToCartesian(cx, cy, 132, center);
+        const labelPos = polarToCartesian(cx, cy, 98, center);
+
+        html += `
+          <g class="sector-b" data-sector-id="${phase.id}">
+            <path d="${pathD}" fill="${phase.color}" stroke="#3B271A" stroke-width="4" stroke-linejoin="round" />
+            <!-- 각 구역 중앙 타겟 눈금 -->
+            ${(() => {
+              const m1 = polarToCartesian(cx, cy, rOuter - 2, phase.needleAngleB);
+              const m2 = polarToCartesian(cx, cy, rOuter - 12, phase.needleAngleB);
+              return `<line x1="${m1.x.toFixed(1)}" y1="${m1.y.toFixed(1)}" x2="${m2.x.toFixed(1)}" y2="${m2.y.toFixed(1)}" stroke="#3B271A" stroke-width="3.5" stroke-linecap="round"/>`;
+            })()}
+            <!-- 아이콘 -->
+            <g transform="translate(${iconPos.x.toFixed(2)}, ${iconPos.y.toFixed(2)}) rotate(${center * 0.65})">
+              ${getPhaseIconMarkup(phase.id)}
+            </g>
+            <!-- 라벨 -->
+            <text x="${labelPos.x.toFixed(2)}" y="${labelPos.y.toFixed(2)}"
+                  transform="rotate(${center * 0.65}, ${labelPos.x.toFixed(2)}, ${labelPos.y.toFixed(2)})"
+                  text-anchor="middle" dominant-baseline="middle"
+                  font-family="'Jua', sans-serif" font-size="18" fill="${phase.textColor}">
+              ${phase.name}
+            </text>
+          </g>
+        `;
+      });
+
+      group.innerHTML = html;
+    }
+
+    // =========================================================================
+    // 4. 물리 기반 2단계 트윈 커브 엔진
+    //    Stage 1 (0 ~ 0.24): Anticipation (반대 방향으로 살짝 뒤로 땡겨짐)
+    //    Stage 2 (0.24 ~ 1.0): Snap + Underdamped Spring Overshoot (빠르게 돌고 튕기며 안착)
+    // =========================================================================
+    function evaluateToonSpringAngle(t, startAngle, targetAngle, anticipationDeg, bounceStrength) {
+      const delta = targetAngle - startAngle;
+      if (Math.abs(delta) < 0.001) return targetAngle;
+
+      const direction = delta >= 0 ? 1 : -1;
+      // 이동 각도가 클수록(예: 새벽->오전 110도 복귀) 반동도 자연스럽게 비례 스케일링
+      const scaleFactor = Math.min(1.35, Math.max(0.75, Math.abs(delta) / 90));
+      const pullBackAngle = startAngle - direction * (anticipationDeg * scaleFactor);
+
+      const split = 0.24; // 전체 시간의 24% 동안 뒤로 땡김
+
+      if (t < split) {
+        // Stage 1: 뒤로 땡겨지며 힘을 모으는 구간 (EaseOutQuad)
+        const u = t / split;
+        const easeOut = 1 - Math.pow(1 - u, 2);
+        return startAngle + (pullBackAngle - startAngle) * easeOut;
+      } else {
+        // Stage 2: 땡겨진 위치에서 목표 각도로 급회전 후 감쇠 진동(Spring Bounce)
+        const u = (t - split) / (1 - split); // 0 ~ 1
+        const travel = targetAngle - pullBackAngle;
+
+        // 감쇠 조화 진동자 파라미터 (bounceStrength가 클수록 더 크게 튕기고 잔진동이 명확함)
+        const zeta = 0.42 - bounceStrength * 0.20; // 감쇠비 (0.22 ~ 0.40)
+        const omega = 9.5 + bounceStrength * 6.5;   // 각진동수 (출렁임 횟수/속도)
+        const decay = Math.exp(-zeta * omega * u);
+        const springWave = decay * Math.cos(omega * u);
+
+        // u=1일 때 정확히 0으로 수렴하도록 보정
+        const endCorrection = Math.exp(-zeta * omega) * Math.cos(omega) * u;
+        const progress = 1 - (springWave - endCorrection);
+
+        return pullBackAngle + travel * progress;
+      }
+    }
+
+    // =========================================================================
+    // 5. 방식 A & 방식 B 애니메이션 실행기
+    // =========================================================================
+    function animateConceptA(targetAngle, phaseObj) {
+      if (animFrameA) cancelAnimationFrame(animFrameA);
+
+      const wheelEl = document.getElementById('wheelGroupA');
+      const fixedNeedleEl = document.getElementById('fixedNeedleA');
+      const startAngle = currentAngleA;
+      const durationMs = physicsConfig.durationSec * 1000;
+      const startTime = performance.now();
+
+      let tickPlayedMid = false;
+      let latchPlayed = false;
+
+      function step(now) {
+        const elapsed = now - startTime;
+        const t = Math.min(1, elapsed / durationMs);
+
+        const angle = evaluateToonSpringAngle(
+          t,
+          startAngle,
+          targetAngle,
+          physicsConfig.anticipationDeg,
+          physicsConfig.bounceStrength
+        );
+
+        currentAngleA = angle;
+        wheelEl.setAttribute('transform', `rotate(${angle.toFixed(2)} 210 196)`);
+
+        // 사운드 트리거: 회전 중간 틱 & 목표 첫 도달 시 래치 소리
+        if (!tickPlayedMid && t > 0.36) {
+          tickPlayedMid = true;
+          playRatchetTick(640, 0.08);
+        }
+        if (!latchPlayed && t > 0.56) {
+          latchPlayed = true;
+          playLatchClack(phaseObj.id);
+          updateBadgeUI('A', phaseObj);
+        }
+
+        // 시침이 걸쇠에 부딪히며 미세하게 떨리는 2차 물리 반응(Secondary Motion)
+        if (t > 0.55 && t < 0.92) {
+          const hitT = (t - 0.55) / 0.37;
+          const wobble = Math.sin(hitT * Math.PI * 4) * (1 - hitT) * (3.2 * physicsConfig.bounceStrength);
+          fixedNeedleEl.setAttribute('transform', `rotate(${wobble.toFixed(2)} 210 182)`);
+        } else {
+          fixedNeedleEl.setAttribute('transform', 'rotate(0 210 182)');
+        }
+
+        if (t < 1) {
+          animFrameA = requestAnimationFrame(step);
+        } else {
+          currentAngleA = targetAngle;
+          wheelEl.setAttribute('transform', `rotate(${targetAngle.toFixed(2)} 210 196)`);
+          fixedNeedleEl.setAttribute('transform', 'rotate(0 210 182)');
+        }
+      }
+
+      animFrameA = requestAnimationFrame(step);
+    }
+
+    function animateConceptB(targetAngle, phaseObj, isSingleReplay = false) {
+      if (animFrameB) cancelAnimationFrame(animFrameB);
+
+      const needleEl = document.getElementById('rotatingNeedleB');
+      const startAngle = currentAngleB;
+      const durationMs = physicsConfig.durationSec * 1000;
+      const startTime = performance.now();
+
+      let tickPlayedMid = false;
+      let latchPlayed = false;
+
+      function step(now) {
+        const elapsed = now - startTime;
+        const t = Math.min(1, elapsed / durationMs);
+
+        const angle = evaluateToonSpringAngle(
+          t,
+          startAngle,
+          targetAngle,
+          physicsConfig.anticipationDeg * 0.85,
+          physicsConfig.bounceStrength
+        );
+
+        currentAngleB = angle;
+        needleEl.setAttribute('transform', `rotate(${angle.toFixed(2)} 210 196)`);
+
+        if (isSingleReplay) {
+          if (!tickPlayedMid && t > 0.36) {
+            tickPlayedMid = true;
+            playRatchetTick(720, 0.08);
+          }
+          if (!latchPlayed && t > 0.56) {
+            latchPlayed = true;
+            playLatchClack(phaseObj.id);
+          }
+        }
+
+        if (t > 0.56 && !latchPlayed) {
+          latchPlayed = true;
+          updateBadgeUI('B', phaseObj);
+        }
+
+        if (t < 1) {
+          animFrameB = requestAnimationFrame(step);
+        } else {
+          currentAngleB = targetAngle;
+          needleEl.setAttribute('transform', `rotate(${targetAngle.toFixed(2)} 210 196)`);
+        }
+      }
+
+      animFrameB = requestAnimationFrame(step);
+    }
+
+    // 배지 및 상단 상태칩 업데이트
+    function updateBadgeUI(conceptKey, phaseObj) {
+      const rectEl = document.getElementById(`badgeRect${conceptKey}`);
+      const textEl = document.getElementById(`badgeText${conceptKey}`);
+      const statusEl = document.getElementById(`stageStatus${conceptKey}`);
+
+      if (rectEl && textEl) {
+        rectEl.setAttribute('fill', phaseObj.color);
+        textEl.setAttribute('fill', phaseObj.textColor);
+        textEl.textContent = phaseObj.badgeText;
+      }
+
+      if (statusEl) {
+        statusEl.style.backgroundColor = phaseObj.color;
+        statusEl.style.color = phaseObj.textColor;
+        statusEl.textContent = phaseObj.statusText;
+        statusEl.classList.remove('animate-badge-pop');
+        void statusEl.offsetWidth; // 리플로우 강제로 애니메이션 재시작
+        statusEl.classList.add('animate-badge-pop');
+      }
+    }
+
+    // =========================================================================
+    // 6. 파트 전환 컨트롤러 (오전 <-> 오후 <-> 새벽)
+    // =========================================================================
+    function switchToPhase(nextIndex, advanceDayIfWrapped = true) {
+      const prevIndex = currentPhaseIndex;
+      const phaseObj = PHASES[nextIndex];
+
+      // 새벽(2) -> 오전(0)으로 순환 시 일차 +1
+      if (advanceDayIfWrapped && prevIndex === 2 && nextIndex === 0) {
+        dayCount += 1;
+        document.getElementById('dayCounter').textContent = `DAY ${dayCount}`;
+      }
+
+      currentPhaseIndex = nextIndex;
+      updateActivePhaseButtons();
+      playWindupSound();
+
+      // [방식 A 목표 각도 계산] 항상 시계 반대 방향(-120도 단위)으로 누적 회전
+      // 목표 나머지 각도(mod 360)는 -nextIndex * 120
+      const desiredMod = (-nextIndex * 120) % 360;
+      const currentMod = currentAngleA % 360;
+      let diffA = desiredMod - currentMod;
+      // 같은 파트를 다시 누른 경우(리플레이) 한 바퀴(-360도) 또는 미세 리바운드 대신 깔끔하게 -120도씩 전진하거나 제자리 반동
+      if (Math.abs(diffA) < 1) {
+        // 동일 파트 클릭 시 제자리 반동 리플레이
+        const nudgeFrom = currentAngleA + 26;
+        currentAngleA = nudgeFrom;
+        animateConceptA(nudgeFrom - 26, phaseObj);
+      } else {
+        if (diffA > 0) diffA -= 360; // 항상 정방향(시계방향으로 다음 칸이 12시에 오도록 휠은 반시계 회전) 유지
+        const targetAngleA = currentAngleA + diffA;
+        animateConceptA(targetAngleA, phaseObj);
+      }
+
+      // [방식 B 목표 각도 계산] -55도(오전) / 0도(오후) / +55도(새벽)
+      const targetAngleB = phaseObj.needleAngleB;
+      if (Math.abs(targetAngleB - currentAngleB) < 1) {
+        // 동일 파트 리플레이 시 살짝 비틀었다가 복귀
+        currentAngleB = targetAngleB + (targetAngleB >= 0 ? -24 : 24);
+      }
+      animateConceptB(targetAngleB, phaseObj, false);
+    }
+
+    function advanceNextPhase() {
+      const nextIndex = (currentPhaseIndex + 1) % PHASES.length;
+      switchToPhase(nextIndex, true);
+    }
+
+    function updateActivePhaseButtons() {
+      document.querySelectorAll('.phase-select-btn').forEach((btn) => {
+        const idx = Number(btn.dataset.phase);
+        if (idx === currentPhaseIndex) {
+          btn.classList.add('toon-btn-active');
+        } else {
+          btn.classList.remove('toon-btn-active');
+        }
+      });
+    }
+
+    // =========================================================================
+    // 7. 이벤트 바인딩 & 튜너 초기화
+    // =========================================================================
+    function initEventListeners() {
+      // 파트 직접 선택 버튼
+      document.querySelectorAll('.phase-select-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const targetIdx = Number(btn.dataset.phase);
+          switchToPhase(targetIdx, targetIdx === 0 && currentPhaseIndex === 2);
+        });
+      });
+
+      // 다음 시간대 전환 버튼
+      const nextBtn = document.getElementById('nextPhaseBtn');
+      nextBtn.addEventListener('click', advanceNextPhase);
+
+      // 스페이스바 단축키 지원
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && document.activeElement.tagName !== 'INPUT') {
+          e.preventDefault();
+          nextBtn.classList.add('is-pressed');
+          setTimeout(() => nextBtn.classList.remove('is-pressed'), 110);
+          advanceNextPhase();
+        }
+      });
+
+      // 단독 리플레이 버튼 A / B
+      document.getElementById('replayABtn').addEventListener('click', () => {
+        const phaseObj = PHASES[currentPhaseIndex];
+        playWindupSound();
+        const base = currentAngleA;
+        currentAngleA = base + 32;
+        animateConceptA(base, phaseObj);
+      });
+
+      document.getElementById('replayBBtn').addEventListener('click', () => {
+        const phaseObj = PHASES[currentPhaseIndex];
+        playWindupSound();
+        const target = phaseObj.needleAngleB;
+        currentAngleB = target === 0 ? -32 : -target * 0.6;
+        animateConceptB(target, phaseObj, true);
+      });
+
+      // 효과음 ON/OFF 토글
+      const soundBtn = document.getElementById('soundToggleBtn');
+      soundBtn.addEventListener('click', () => {
+        soundEnabled = !soundEnabled;
+        document.getElementById('soundIcon').textContent = soundEnabled ? '🔊' : '🔇';
+        document.getElementById('soundLabel').textContent = soundEnabled ? '효과음 ON' : '효과음 OFF';
+        soundBtn.style.backgroundColor = soundEnabled ? '#589A48' : '#8C7A6B';
+        if (soundEnabled) playLatchClack(currentPhaseIndex);
+      });
+
+      // 슬라이더 연동
+      const antSlider = document.getElementById('anticipationSlider');
+      const bncSlider = document.getElementById('bounceSlider');
+      const durSlider = document.getElementById('durationSlider');
+
+      function syncSlidersUI() {
+        antSlider.value = physicsConfig.anticipationDeg;
+        bncSlider.value = Math.round(physicsConfig.bounceStrength * 100);
+        durSlider.value = physicsConfig.durationSec.toFixed(2);
+
+        document.getElementById('anticipationVal').textContent = `${physicsConfig.anticipationDeg}°`;
+        document.getElementById('bounceVal').textContent = `${Math.round(physicsConfig.bounceStrength * 100)}%`;
+        document.getElementById('durationVal').textContent = `${physicsConfig.durationSec.toFixed(2)}s`;
+      }
+
+      antSlider.addEventListener('input', (e) => {
+        physicsConfig.anticipationDeg = Number(e.target.value);
+        syncSlidersUI();
+      });
+
+      bncSlider.addEventListener('input', (e) => {
+        physicsConfig.bounceStrength = Number(e.target.value) / 100;
+        syncSlidersUI();
+      });
+
+      durSlider.addEventListener('input', (e) => {
+        physicsConfig.durationSec = Number(e.target.value);
+        syncSlidersUI();
+      });
+
+      // 프리셋 버튼 연동
+      const PRESETS = {
+        bouncy: { anticipationDeg: 14, bounceStrength: 0.65, durationSec: 0.68 },
+        heavy:  { anticipationDeg: 22, bounceStrength: 0.45, durationSec: 0.90 },
+        snappy: { anticipationDeg: 8,  bounceStrength: 0.80, durationSec: 0.45 },
+      };
+
+      document.querySelectorAll('.preset-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const presetKey = btn.dataset.preset;
+          const p = PRESETS[presetKey];
+          if (!p) return;
+
+          Object.assign(physicsConfig, p);
+          syncSlidersUI();
+
+          document.querySelectorAll('.preset-btn').forEach(b => {
+            b.style.backgroundColor = b === btn ? '#F5C242' : '#EFE0C2';
+          });
+
+          // 프리셋 변경 즉시 손맛을 체감할 수 있도록 다음 파트로 시연 전환
+          advanceNextPhase();
+        });
+      });
+
+      syncSlidersUI();
+    }
+
+    // 초기화 실행
+    window.addEventListener('DOMContentLoaded', () => {
+      buildWheelConceptA();
+      buildArcConceptB();
+      initEventListeners();
+      updateActivePhaseButtons();
+    });
+  </script>
+</body>
+</html>
