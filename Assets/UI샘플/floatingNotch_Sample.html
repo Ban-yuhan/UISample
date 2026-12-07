@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>설정 창 UI 샘플 (세로 / 가로 전환)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    .game-ui {
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif;
+    }
+    .mono-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 공사장 사선 라인 테두리 (베이지 난색 톤에 맞춘 웜 옐로우 + 에스프레소 브라운 단색) */
+    .hazard-frame {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        #E6B645 0px,
+        #E6B645 11px,
+        #4A3728 11px,
+        #4A3728 22px
+      );
+    }
+
+    /* 플랫 3D 프레스 버튼 */
+    .press-btn {
+      position: relative;
+      transition: transform 0.08s cubic-bezier(0.2, 0.8, 0.4, 1), box-shadow 0.08s cubic-bezier(0.2, 0.8, 0.4, 1);
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .press-btn-primary {
+      background: #6F825A;
+      color: #FAF5EC;
+      border: 2.5px solid #3D2D20;
+      box-shadow: 0 6px 0 #3D2D20;
+    }
+    .press-btn-primary:hover {
+      background: #798D63;
+    }
+    .press-btn-primary:active,
+    .press-btn-primary.is-pressed {
+      transform: translateY(5px);
+      box-shadow: 0 1px 0 #3D2D20;
+    }
+
+    .press-btn-danger {
+      background: #C86D44;
+      color: #FAF5EC;
+      border: 2.5px solid #3D2D20;
+      box-shadow: 0 6px 0 #3D2D20;
+    }
+    .press-btn-danger:hover {
+      background: #D3774E;
+    }
+    .press-btn-danger:active,
+    .press-btn-danger.is-pressed {
+      transform: translateY(5px);
+      box-shadow: 0 1px 0 #3D2D20;
+    }
+
+    .press-btn-subtle {
+      background: #EFE4D2;
+      color: #4A3728;
+      border: 2px solid #4A3728;
+      box-shadow: 0 4px 0 #4A3728;
+    }
+    .press-btn-subtle:active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #4A3728;
+    }
+
+    /* Floating Notch (곡선 노치 + 떠다니는 구) */
+    .floating-orb {
+      will-change: transform;
+    }
+
+    /* 그림자 토글 트랙 */
+    .morph-track {
+      transition: background-color 0.32s ease, border-color 0.32s ease;
+    }
+
+    /* 토스트 애니메이션 */
+    @keyframes toastIn {
+      0% { transform: translate(-50%, 10px); opacity: 0; }
+      15% { transform: translate(-50%, 0); opacity: 1; }
+      85% { transform: translate(-50%, 0); opacity: 1; }
+      100% { transform: translate(-50%, -8px); opacity: 0; }
+    }
+    .toast-anim {
+      animation: toastIn 1.5s ease-out forwards;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen">
+  <div class="max-w-6xl mx-auto px-4 py-5 space-y-5">
+
+    <!-- 상단 뷰어 컨트롤 바 -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-base font-bold tracking-tight">설정 창 UI 샘플 — 공사장 라인 & 인터랙션 프로토타입</h1>
+        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+          Floating Notch 프레임 선택 · 시계/반시계 회전 아이콘 모프 토글 · 프레스 버튼 · 세로/가로 전환
+        </p>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <button id="btnPortrait" onclick="setOrientation('portrait')"
+          class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition">
+          📱 세로 (Portrait)
+        </button>
+        <button id="btnLandscape" onclick="setOrientation('landscape')"
+          class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition">
+          📲 가로 (Landscape)
+        </button>
+      </div>
+    </header>
+
+    <!-- 모바일 기기 프레임 프리뷰 -->
+    <main class="flex flex-col items-center justify-center py-2">
+      <div id="deviceShell"
+        class="rounded-[34px] border-[8px] border-[#36281E] overflow-hidden shadow-2xl relative transition-all duration-300"
+        style="width: 390px; height: 700px; background: #8A7A68;">
+
+        <!-- 가짜 인게임 배경 (물류센터 바닥 느낌) -->
+        <div class="absolute inset-0 pointer-events-none select-none opacity-30"
+          style="background-image: radial-gradient(#4A3728 1px, transparent 1px); background-size: 20px 20px;">
+        </div>
+
+        <!-- 딤 오버레이 + 설정 팝업 컨테이너 -->
+        <div class="absolute inset-0 flex items-center justify-center p-4" style="background: rgba(42, 31, 22, 0.58);">
+
+          <!-- 공사장 라인 테두리 래퍼 -->
+          <div id="settingsPopup"
+            class="game-ui hazard-frame p-[9px] rounded-2xl border-[3px] border-[#3D2D20] w-full transition-all duration-300"
+            style="max-width: 342px; box-shadow: 0 8px 0 #3D2D20;">
+
+            <!-- 내부 베이지 본체 -->
+            <div class="bg-[#FAF5EC] rounded-xl border-[2.5px] border-[#3D2D20] text-[#4A3728] overflow-hidden">
+
+              <!-- 팝업 헤더 -->
+              <div class="bg-[#EFE4D2] border-b-2 border-[#3D2D20] px-4 py-3 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <span class="w-6 h-6 rounded-md bg-[#4A3728] text-[#E6B645] flex items-center justify-center text-xs font-black">⚙</span>
+                  <div>
+                    <div class="text-sm font-black tracking-tight leading-none">환경 설정</div>
+                    <div class="mono-num text-[10px] font-bold text-[#8A7058] mt-0.5">SITE SETTINGS</div>
+                  </div>
+                </div>
+                <button onclick="showToast('설정 창을 닫고 게임으로 돌아갑니다')"
+                  class="press-btn press-btn-subtle w-8 h-8 rounded-lg flex items-center justify-center text-sm font-black"
+                  aria-label="닫기">
+                  ✕
+                </button>
+              </div>
+
+              <!-- 콘텐츠 본문 (세로: 1열 / 가로: 2열 전환) -->
+              <div id="popupContent" class="p-4 space-y-4">
+
+                <!-- 설정 항목 영역 -->
+                <div id="settingsGrid" class="space-y-4">
+
+                  <!-- 1. 프레임 (30, 60, 120) — Floating Notch (곡선 노치 + 떠다니는 구 점프) -->
+                  <section class="rounded-xl bg-[#F2E7D5] border-2 border-[#D9C3A3] p-3.5">
+                    <div class="flex items-center justify-between mb-1.5">
+                      <div>
+                        <div class="text-xs font-black">프레임 (FPS)</div>
+                        <div class="text-[10px] font-semibold text-[#8A7058]">화면 주사율 설정</div>
+                      </div>
+                      <span id="fpsReadout" class="mono-num text-xs font-black px-2 py-0.5 rounded bg-[#4A3728] text-[#E6B645]">60 FPS</span>
+                    </div>
+
+                    <!-- Floating Notch 스테이지 -->
+                    <div id="fpsNotchStage" class="relative w-full h-[70px] select-none">
+                      <!-- 곡선 노치가 파인 단색 바 (1:1 픽셀 좌표계로 완벽한 진원 곡률 유지) -->
+                      <svg id="fpsNotchSvg" viewBox="0 0 280 70"
+                        class="absolute inset-0 w-full h-full overflow-visible pointer-events-none">
+                        <!-- 바 하단 플랫 그림자 -->
+                        <path id="notchShadowPath" fill="#BFA886" />
+                        <!-- 곡선 노치 본체 바 -->
+                        <path id="notchBarPath" fill="#DFCFAF" stroke="#4A3728" stroke-width="2.2" stroke-linejoin="round" />
+                      </svg>
+
+                      <!-- 떠다니는 구 (반지름 18px, 중심 y=24px → 노치 원호 반지름 24px과 동심원, 여백 6px) -->
+                      <div id="floatingOrb"
+                        class="floating-orb pointer-events-none absolute w-[36px] h-[36px] rounded-full bg-[#4A3728] border-[2.5px] border-[#35261B] text-[#E6B645] flex items-center justify-center mono-num text-xs font-black z-20"
+                        style="left: 50%; top: 6px; transform: translate(-50%, 0); box-shadow: 0 3px 0 #8C735B;">
+                        <span id="floatingOrbLabel">60</span>
+                      </div>
+
+                      <!-- 클릭 가능한 3개 탭 영역 -->
+                      <div class="absolute inset-x-0 bottom-[5px] h-[38px] grid grid-cols-3 z-10">
+                        <button onclick="setFps(0)" data-fps-btn="0"
+                          class="flex items-center justify-center text-xs font-black mono-num text-[#6E5843] transition-opacity duration-150 cursor-pointer focus:outline-none">
+                          30
+                        </button>
+                        <button onclick="setFps(1)" data-fps-btn="1"
+                          class="flex items-center justify-center text-xs font-black mono-num text-[#6E5843] transition-opacity duration-150 cursor-pointer focus:outline-none">
+                          60
+                        </button>
+                        <button onclick="setFps(2)" data-fps-btn="2"
+                          class="flex items-center justify-center text-xs font-black mono-num text-[#6E5843] transition-opacity duration-150 cursor-pointer focus:outline-none">
+                          120
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+
+                  <!-- 2. 그림자 (true, false) — 아이콘 모프 토글 (오른쪽=시계, 왼쪽=반시계) -->
+                  <section class="rounded-xl bg-[#F2E7D5] border-2 border-[#D9C3A3] p-3.5 flex items-center justify-between gap-3">
+                    <div>
+                      <div class="text-xs font-black">그림자 효과</div>
+                      <div id="shadowSub" class="text-[10px] font-semibold text-[#8A7058] mt-0.5">실시간 그림자 켜짐 (ON)</div>
+                    </div>
+
+                    <!-- 아이콘 모프 토글 버튼 -->
+                    <button id="shadowToggle" onclick="toggleShadow()" role="switch" aria-checked="true"
+                      class="morph-track relative w-[74px] h-[38px] rounded-full border-2 border-[#3D2D20] cursor-pointer shrink-0 focus:outline-none"
+                      style="background: #6F825A; box-shadow: inset 0 3px 0 rgba(0,0,0,0.16);">
+                      <!-- 굴러가는 썸(Thumb) -->
+                      <span id="shadowThumb"
+                        class="absolute top-[2px] left-[2px] w-[30px] h-[30px] rounded-full bg-[#FAF5EC] border-2 border-[#3D2D20] flex items-center justify-center"
+                        style="box-shadow: 0 2px 0 #3D2D20;">
+                        <!-- 모프 SVG (X ↔ Check) -->
+                        <svg id="shadowIconSvg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                          <line id="morphLine1" x1="5" y1="12.5" x2="10" y2="17.5" stroke="#6F825A" stroke-width="3.2" />
+                          <line id="morphLine2" x1="10" y1="17.5" x2="19" y2="7.5" stroke="#6F825A" stroke-width="3.2" />
+                        </svg>
+                      </span>
+                    </button>
+                  </section>
+
+                  <!-- 3. 계정 연동 -->
+                  <section id="accountSection" class="rounded-xl bg-[#F2E7D5] border-2 border-[#D9C3A3] p-3.5">
+                    <div id="accountInner" class="space-y-2.5">
+                      <div class="flex items-center justify-between gap-2">
+                        <div>
+                          <div class="text-xs font-black">계정 연동</div>
+                          <div id="accountStatusText" class="text-[10px] font-semibold text-[#8A7058] mt-0.5">게스트 계정 (미연동)</div>
+                        </div>
+                        <span id="accountBadge" class="text-[10px] font-black px-2 py-0.5 rounded bg-[#DFCFAF] text-[#7A624D] shrink-0">GUEST</span>
+                      </div>
+
+                      <div id="accountButtons" class="grid grid-cols-2 gap-2">
+                        <button id="btnGoogle" onclick="toggleAccount('Google')"
+                          class="press-btn press-btn-subtle py-2 px-2.5 rounded-lg text-[11px] font-black flex items-center justify-center gap-1.5">
+                          <span class="w-4 h-4 rounded-full bg-[#4A3728] text-[#FAF5EC] inline-flex items-center justify-center text-[10px] font-black">G</span>
+                          <span id="lblGoogle">Google 연동</span>
+                        </button>
+                        <button id="btnApple" onclick="toggleAccount('Apple')"
+                          class="press-btn press-btn-subtle py-2 px-2.5 rounded-lg text-[11px] font-black flex items-center justify-center gap-1.5">
+                          <span class="w-4 h-4 rounded-full bg-[#4A3728] text-[#FAF5EC] inline-flex items-center justify-center text-[10px] font-black">A</span>
+                          <span id="lblApple">Apple 연동</span>
+                        </button>
+                      </div>
+                    </div>
+                  </section>
+
+                </div>
+
+                <!-- 4. 게임 재개 / 게임 종료 (프레스 방식) -->
+                <div id="actionButtons" class="grid grid-cols-2 gap-3 pt-1">
+                  <button onclick="showToast('▶ 게임을 재개합니다')"
+                    class="press-btn press-btn-primary py-3 rounded-xl text-sm font-black tracking-tight">
+                    게임 재개
+                  </button>
+                  <button onclick="showToast('⚠ 게임 종료 확인창을 엽니다')"
+                    class="press-btn press-btn-danger py-3 rounded-xl text-sm font-black tracking-tight">
+                    게임 종료
+                  </button>
+                </div>
+
+              </div>
+            </div>
+          </div>
+
+          <!-- 하단 피드백 토스트 -->
+          <div id="toastHost" class="pointer-events-none absolute bottom-5 left-1/2 -translate-x-1/2 z-40"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- 현재 상태 요약 푸터 -->
+    <footer class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+      <div>
+        현재 설정 값:
+        <span id="debugState" class="mono-num font-bold text-[var(--foreground)] ml-1">FPS=60 | Shadow=true | Account=Guest</span>
+      </div>
+      <div>
+        그림자 토글: <span class="text-[var(--foreground)] font-semibold">→ 이동 시 시계(+360°), ← 이동 시 반시계(−360°) 회전 모프</span>
+      </div>
+    </footer>
+
+  </div>
+
+  <script>
+    const FPS_VALUES = [30, 60, 120];
+    const state = {
+      orientation: 'portrait', // 'portrait' | 'landscape'
+      fpsIndex: 1,             // 0: 30, 1: 60, 2: 120
+      shadow: true,
+      linkedProvider: null     // null | 'Google' | 'Apple'
+    };
+
+    // ------------------------------------------------------
+    // 그림자 아이콘 모프 애니메이션 (X ↔ Check + 정확한 회전 방향)
+    // t = 0 (false, 왼쪽, X), t = 1 (true, 오른쪽, Check)
+    // ------------------------------------------------------
+    const THUMB_TRAVEL = 36; // px (74 - 4(border) - 4(pad) - 30(thumb) = 36)
+    const SHAPE_X = {
+      l1: [6.5, 6.5, 17.5, 17.5],
+      l2: [17.5, 6.5, 6.5, 17.5]
+    };
+    const SHAPE_CHECK = {
+      l1: [5, 12.5, 10, 17.5],
+      l2: [10, 17.5, 19, 7.5]
+    };
+
+    let morphT = 1; // 1 = ON (true)
+    let morphAnimId = null;
+
+    function lerp(a, b, t) { return a + (b - a) * t; }
+
+    function easeOutBack(x) {
+      const c1 = 1.15;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+    }
+
+    function applyShadowVisual(t) {
+      const clamped = Math.max(0, Math.min(1, t));
+      const thumb = document.getElementById('shadowThumb');
+      const svg = document.getElementById('shadowIconSvg');
+      const l1 = document.getElementById('morphLine1');
+      const l2 = document.getElementById('morphLine2');
+      const track = document.getElementById('shadowToggle');
+
+      // 이동 (0 -> +36px)
+      const xPos = THUMB_TRAVEL * t;
+      // 회전: 오른쪽 이동(t: 0→1) = 0deg → +360deg (시계방향), 왼쪽 이동(t: 1→0) = +360deg → 0deg (반시계방향)
+      const deg = 360 * t;
+
+      thumb.style.transform = `translateX(${xPos}px)`;
+      svg.style.transform = `rotate(${deg}deg)`;
+
+      // 선분 좌표 보간 (X ↔ Check)
+      const c1 = SHAPE_X.l1.map((v, i) => lerp(v, SHAPE_CHECK.l1[i], clamped));
+      const c2 = SHAPE_X.l2.map((v, i) => lerp(v, SHAPE_CHECK.l2[i], clamped));
+
+      l1.setAttribute('x1', c1[0]); l1.setAttribute('y1', c1[1]);
+      l1.setAttribute('x2', c1[2]); l1.setAttribute('y2', c1[3]);
+      l2.setAttribute('x1', c2[0]); l2.setAttribute('y1', c2[1]);
+      l2.setAttribute('x2', c2[2]); l2.setAttribute('y2', c2[3]);
+
+      const strokeColor = clamped >= 0.5 ? '#6F825A' : '#B8523A';
+      l1.setAttribute('stroke', strokeColor);
+      l2.setAttribute('stroke', strokeColor);
+      track.style.background = clamped >= 0.5 ? '#6F825A' : '#C7B293';
+    }
+
+    function animateShadowTo(targetOn) {
+      if (morphAnimId) cancelAnimationFrame(morphAnimId);
+      const startT = morphT;
+      const endT = targetOn ? 1 : 0;
+      const duration = 360;
+      const startTime = performance.now();
+
+      function tick(now) {
+        const raw = Math.min(1, (now - startTime) / duration);
+        // 부드러운 cubic ease-in-out
+        const eased = raw < 0.5
+          ? 4 * raw * raw * raw
+          : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+        morphT = lerp(startT, endT, eased);
+        applyShadowVisual(morphT);
+        if (raw < 1) {
+          morphAnimId = requestAnimationFrame(tick);
+        } else {
+          morphT = endT;
+          applyShadowVisual(morphT);
+          morphAnimId = null;
+        }
+      }
+      morphAnimId = requestAnimationFrame(tick);
+    }
+
+    function toggleShadow() {
+      state.shadow = !state.shadow;
+      document.getElementById('shadowToggle').setAttribute('aria-checked', String(state.shadow));
+      document.getElementById('shadowSub').textContent = state.shadow
+        ? '실시간 그림자 켜짐 (ON)'
+        : '실시간 그림자 꺼짐 (OFF)';
+      animateShadowTo(state.shadow);
+      updateDebugState();
+    }
+
+    // ------------------------------------------------------
+    // 프레임 Floating Notch (구와 동일한 동심원 곡률 + 6px 여백 + 포물선 점프)
+    // ------------------------------------------------------
+    const NOTCH_RATIOS = [1 / 6, 3 / 6, 5 / 6];
+    let notchCurrentRatio = NOTCH_RATIOS[1];
+    let notchAnimId = null;
+
+    function getNotchStageWidth() {
+      const stage = document.getElementById('fpsNotchStage');
+      return stage ? Math.max(200, stage.clientWidth) : 280;
+    }
+
+    function buildNotchPath(cx, stageW, yOffset = 0) {
+      const left = 1.5;
+      const right = stageW - 1.5;
+      const topY = 26 + yOffset;
+      const botY = 65 + yOffset;
+      const r = 12;
+
+      // 구: 반지름 18px, 중심 y = 24px (top: 6px, width/height: 36px)
+      // 노치: 구와 동심원 (중심 y = 24px), 반지름 = 18 + 6(여백) = 24px
+      const cy = 24 + yOffset;
+      const notchR = 24;
+      const fR = 8; // 윗변과 노치를 매끄럽게 잇는 어깨 필렛 반지름
+
+      const D = notchR + fR;
+      const dy = (topY + fR) - cy;
+      const dx = Math.sqrt(D * D - dy * dy);
+
+      const lx = cx - dx;
+      const rx = cx + dx;
+      const txOffset = dx * (notchR / D);
+      const ty = cy + dy * (notchR / D);
+      const leftTx = cx - txOffset;
+      const rightTx = cx + txOffset;
+
+      return [
+        `M ${left + r} ${topY}`,
+        `L ${lx.toFixed(2)} ${topY}`,
+        `A ${fR} ${fR} 0 0 1 ${leftTx.toFixed(2)} ${ty.toFixed(2)}`,
+        `A ${notchR} ${notchR} 0 0 0 ${rightTx.toFixed(2)} ${ty.toFixed(2)}`,
+        `A ${fR} ${fR} 0 0 1 ${rx.toFixed(2)} ${topY}`,
+        `L ${right - r} ${topY}`,
+        `Q ${right} ${topY} ${right} ${topY + r}`,
+        `L ${right} ${botY - r}`,
+        `Q ${right} ${botY} ${right - r} ${botY}`,
+        `L ${left + r} ${botY}`,
+        `Q ${left} ${botY} ${left} ${botY - r}`,
+        `L ${left} ${topY + r}`,
+        `Q ${left} ${topY} ${left + r} ${topY}`,
+        `Z`
+      ].join(' ');
+    }
+
+    function applyNotchVisual(ratio, hopY = 0, scaleX = 1, scaleY = 1) {
+      const stageW = getNotchStageWidth();
+      const svg = document.getElementById('fpsNotchSvg');
+      svg.setAttribute('viewBox', `0 0 ${stageW} 70`);
+
+      const cx = stageW * ratio;
+      document.getElementById('notchBarPath').setAttribute('d', buildNotchPath(cx, stageW, 0));
+      document.getElementById('notchShadowPath').setAttribute('d', buildNotchPath(cx, stageW, 3.5));
+
+      const orb = document.getElementById('floatingOrb');
+      orb.style.left = `${cx}px`;
+      orb.style.transform = `translate(-50%, ${hopY}px) scale(${scaleX}, ${scaleY})`;
+    }
+
+    function updateFpsTabOpacity(activeIdx) {
+      document.querySelectorAll('[data-fps-btn]').forEach(btn => {
+        const bIdx = parseInt(btn.getAttribute('data-fps-btn'), 10);
+        btn.style.opacity = bIdx === activeIdx ? '0' : '1';
+      });
+    }
+
+    function setFps(idx, immediate = false) {
+      state.fpsIndex = idx;
+      const targetRatio = NOTCH_RATIOS[idx];
+
+      document.getElementById('fpsReadout').textContent = `${FPS_VALUES[idx]} FPS`;
+      updateFpsTabOpacity(idx);
+      updateDebugState();
+
+      if (immediate) {
+        notchCurrentRatio = targetRatio;
+        document.getElementById('floatingOrbLabel').textContent = FPS_VALUES[idx];
+        applyNotchVisual(targetRatio, 0, 1, 1);
+        return;
+      }
+
+      if (notchAnimId) cancelAnimationFrame(notchAnimId);
+      const startRatio = notchCurrentRatio;
+      const ratioDist = Math.abs(targetRatio - startRatio);
+      const hopHeight = ratioDist > 0.4 ? 19 : 13; // 2칸 이동 시 살짝 더 높이 점프
+      const duration = ratioDist > 0.4 ? 440 : 370;
+      const startTime = performance.now();
+      let swapped = false;
+
+      function tick(now) {
+        const raw = Math.min(1, (now - startTime) / duration);
+        const easedX = raw < 0.5
+          ? 4 * raw * raw * raw
+          : 1 - Math.pow(-2 * raw + 2, 3) / 2;
+
+        notchCurrentRatio = lerp(startRatio, targetRatio, easedX);
+
+        let hopY = 0;
+        let sx = 1, sy = 1;
+        if (raw < 0.82) {
+          const airT = raw / 0.82;
+          hopY = -Math.sin(Math.PI * airT) * hopHeight;
+          const stretch = Math.sin(Math.PI * airT) * 0.08;
+          sx = 1 - stretch * 0.5;
+          sy = 1 + stretch;
+        } else {
+          const landT = (raw - 0.82) / 0.18;
+          const squash = Math.sin(Math.PI * landT) * 0.1;
+          hopY = Math.sin(Math.PI * landT) * 2.2;
+          sx = 1 + squash;
+          sy = 1 - squash;
+        }
+
+        if (!swapped && raw >= 0.42) {
+          swapped = true;
+          document.getElementById('floatingOrbLabel').textContent = FPS_VALUES[idx];
+        }
+
+        applyNotchVisual(notchCurrentRatio, hopY, sx, sy);
+
+        if (raw < 1) {
+          notchAnimId = requestAnimationFrame(tick);
+        } else {
+          notchCurrentRatio = targetRatio;
+          document.getElementById('floatingOrbLabel').textContent = FPS_VALUES[idx];
+          applyNotchVisual(targetRatio, 0, 1, 1);
+          notchAnimId = null;
+        }
+      }
+      notchAnimId = requestAnimationFrame(tick);
+    }
+
+    // 세로/가로 전환 등 너비 변화 시 동심원 곡률 즉시 재계산
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => {
+        if (!notchAnimId) applyNotchVisual(notchCurrentRatio, 0, 1, 1);
+      }).observe(document.getElementById('fpsNotchStage'));
+    }
+
+    // ------------------------------------------------------
+    // 계정 연동 토글
+    // ------------------------------------------------------
+    function toggleAccount(provider) {
+      if (state.linkedProvider === provider) {
+        state.linkedProvider = null;
+        showToast(`${provider} 계정 연동을 해제했습니다`);
+      } else {
+        state.linkedProvider = provider;
+        showToast(`✓ ${provider} 계정이 연동되었습니다`);
+      }
+      renderAccount();
+      updateDebugState();
+    }
+
+    function renderAccount() {
+      const statusEl = document.getElementById('accountStatusText');
+      const badgeEl = document.getElementById('accountBadge');
+      const gBtn = document.getElementById('btnGoogle');
+      const aBtn = document.getElementById('btnApple');
+      const gLbl = document.getElementById('lblGoogle');
+      const aLbl = document.getElementById('lblApple');
+
+      if (!state.linkedProvider) {
+        statusEl.textContent = '게스트 계정 (미연동)';
+        badgeEl.textContent = 'GUEST';
+        badgeEl.style.background = '#DFCFAF';
+        badgeEl.style.color = '#7A624D';
+      } else {
+        statusEl.textContent = `${state.linkedProvider} 계정으로 안전하게 연동됨`;
+        badgeEl.textContent = 'LINKED ✓';
+        badgeEl.style.background = '#6F825A';
+        badgeEl.style.color = '#FAF5EC';
+      }
+
+      const styleBtn = (btn, lbl, name) => {
+        const linked = state.linkedProvider === name;
+        btn.style.background = linked ? '#E6B645' : '#EFE4D2';
+        lbl.textContent = linked ? `${name} 연동됨` : `${name} 연동`;
+      };
+      styleBtn(gBtn, gLbl, 'Google');
+      styleBtn(aBtn, aLbl, 'Apple');
+    }
+
+    // ------------------------------------------------------
+    // 세로 / 가로 화면 전환
+    // ------------------------------------------------------
+    function setOrientation(mode) {
+      state.orientation = mode;
+      const shell = document.getElementById('deviceShell');
+      const popup = document.getElementById('settingsPopup');
+      const content = document.getElementById('popupContent');
+      const grid = document.getElementById('settingsGrid');
+      const accountSec = document.getElementById('accountSection');
+      const accountInner = document.getElementById('accountInner');
+      const accountBtns = document.getElementById('accountButtons');
+      const actions = document.getElementById('actionButtons');
+
+      const btnP = document.getElementById('btnPortrait');
+      const btnL = document.getElementById('btnLandscape');
+
+      if (mode === 'portrait') {
+        shell.style.width = '390px';
+        shell.style.height = '700px';
+        popup.style.maxWidth = '342px';
+        content.className = 'p-4 space-y-4';
+        grid.className = 'space-y-3.5';
+        accountSec.className = 'rounded-xl bg-[#F2E7D5] border-2 border-[#D9C3A3] p-3.5';
+        accountInner.className = 'space-y-2.5';
+        accountBtns.className = 'grid grid-cols-2 gap-2';
+        actions.className = 'grid grid-cols-2 gap-3 pt-1';
+
+        btnP.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] border border-transparent';
+        btnL.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-transparent text-[var(--foreground)] border border-[var(--border)] hover:bg-[var(--background)]';
+      } else {
+        shell.style.width = '760px';
+        shell.style.height = '430px';
+        popup.style.maxWidth = '660px';
+        content.className = 'p-3.5 space-y-3';
+        grid.className = 'grid grid-cols-2 gap-3 items-stretch';
+        accountSec.className = 'col-span-2 rounded-xl bg-[#F2E7D5] border-2 border-[#D9C3A3] px-4 py-2.5';
+        accountInner.className = 'flex items-center justify-between gap-4';
+        accountBtns.className = 'flex items-center gap-2 shrink-0';
+        actions.className = 'grid grid-cols-2 gap-3 pt-0.5 max-w-[380px] mx-auto';
+
+        btnL.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] border border-transparent';
+        btnP.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-transparent text-[var(--foreground)] border border-[var(--border)] hover:bg-[var(--background)]';
+      }
+    }
+
+    function showToast(msg) {
+      const host = document.getElementById('toastHost');
+      host.innerHTML = `
+        <div class="toast-anim whitespace-nowrap px-4 py-2 rounded-full bg-[#4A3728] text-[#FAF5EC] border-2 border-[#E6B645] text-xs font-black shadow-lg">
+          ${msg}
+        </div>
+      `;
+    }
+
+    function updateDebugState() {
+      document.getElementById('debugState').textContent =
+        `FPS=${FPS_VALUES[state.fpsIndex]} | Shadow=${state.shadow} | Account=${state.linkedProvider || 'Guest'}`;
+    }
+
+    // 초기 렌더링
+    setOrientation('portrait');
+    setFps(1, true);
+    applyShadowVisual(1);
+    renderAccount();
+    updateDebugState();
+  </script>
+</body>
+</html>
