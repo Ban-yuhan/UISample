@@ -1,0 +1,1651 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>택배물류 타이쿤 UI 프로토타입 비교기</title>
+  <style>
+    /* =====================================================================
+       1. 디자인 토큰 & 기본 레이아웃 (외부 의존성 0% 순수 CSS)
+       ===================================================================== */
+    :root {
+      --bg-canvas: #0b1120;
+      --bg-panel: #131c31;
+      --bg-panel-sub: #0f172a;
+      --border-subtle: rgba(148, 163, 184, 0.2);
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+
+      /* 모션 커브 & 파라미터 (바운싱 제거, 부드러운 감속 커브 적용) */
+      --ease-glide: cubic-bezier(0.25, 1, 0.5, 1);
+      --ease-capsule: cubic-bezier(0.22, 1, 0.36, 1);
+      --pulse-duration: 2.2s;
+
+      /* 폰트 스택 (한글 가독성 및 캐주얼 게임 감성 최적화) */
+      --font-ui: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-display: 'Apple SD Gothic Neo', 'Malgun Gothic', 'Pretendard', sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: var(--font-ui);
+      background: radial-gradient(circle at 50% -10%, #1e293b 0%, var(--bg-canvas) 75%);
+      color: var(--text-main);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 18px 16px 32px;
+      gap: 16px;
+    }
+
+    .app-shell {
+      width: 100%;
+      max-width: 980px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* =====================================================================
+       2. 상단 헤더 & 버전 스위처 (Segmented Control)
+       ===================================================================== */
+    .top-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: rgba(19, 28, 49, 0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-subtle);
+      border-radius: 20px;
+      padding: 12px 18px;
+      box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.55);
+    }
+
+    .title-group {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .title-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: #38bdf8;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 2px 9px;
+      border-radius: 999px;
+      width: fit-content;
+    }
+
+    .title-badge .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #38bdf8;
+      animation: liveDot 1.6s ease-in-out infinite;
+    }
+
+    @keyframes liveDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.4; transform: scale(0.75); }
+    }
+
+    .main-title {
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+    }
+
+    /* 버전 전환 세그먼트 토글 */
+    .version-switcher {
+      position: relative;
+      display: inline-flex;
+      background: #090e1a;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 14px;
+      padding: 4px;
+      gap: 4px;
+    }
+
+    .ver-btn {
+      position: relative;
+      z-index: 2;
+      border: none;
+      background: transparent;
+      color: #94a3b8;
+      font-family: var(--font-ui);
+      font-size: 13px;
+      font-weight: 800;
+      padding: 9px 15px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      transition: color 0.25s ease, transform 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .ver-btn:hover {
+      color: #e2e8f0;
+    }
+
+    .ver-btn.active {
+      color: #ffffff;
+    }
+
+    .ver-btn[data-ver="v1"].active {
+      background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%);
+      box-shadow: 0 4px 14px rgba(225, 29, 72, 0.45);
+    }
+
+    .ver-btn[data-ver="v2"].active {
+      background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.45);
+    }
+
+    .ver-pill-tag {
+      font-size: 10px;
+      font-weight: 900;
+      padding: 1px 6px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.2);
+      color: #ffffff;
+    }
+
+    /* =====================================================================
+       5. 공통 토스트 레이어 & 높이 축소(Collapse) 슬롯 래퍼
+       ===================================================================== */
+    .toast-overlay-layer {
+      position: absolute;
+      left: 34px;
+      top: 56px;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0; /* gap 대신 슬롯의 margin-bottom으로 부드럽게 높이 축소 */
+      pointer-events: none;
+    }
+
+    /* 개별 알림 슬롯: 상단 알림 종료 시 높이와 여백이 스르륵 접히며 아래 항목을 위로 끌어올림 */
+    .toast-slot {
+      pointer-events: none;
+      max-height: 76px;
+      margin-bottom: 9px;
+      opacity: 1;
+      overflow: visible;
+      transition:
+        max-height 0.38s var(--ease-glide),
+        margin-bottom 0.38s var(--ease-glide),
+        opacity 0.28s ease;
+    }
+
+    .toast-slot.is-collapsing {
+      max-height: 0 !important;
+      margin-bottom: 0 !important;
+      opacity: 0 !important;
+      overflow: hidden;
+    }
+
+    /* =====================================================================
+       6. [VER 1] 원형 ➔ 캡슐 모핑 배지 스타일 & 모션 그래픽 (Zero-Bounce)
+       ===================================================================== */
+    @keyframes auraBreathe {
+      0%, 100% { transform: scale(0.92); opacity: 0.8; }
+      50%      { transform: scale(1.32); opacity: 0.28; }
+    }
+
+    @keyframes auraRippleRing {
+      0%   { transform: scale(0.96); opacity: 0.65; }
+      100% { transform: scale(1.7); opacity: 0; }
+    }
+
+    @keyframes glintPass {
+      0%, 58% { transform: translateX(-150%) rotate(25deg); opacity: 0; }
+      75%     { opacity: 0.82; }
+      100%    { transform: translateX(220%) rotate(25deg); opacity: 0; }
+    }
+
+    @keyframes starTwinkle {
+      0%, 100% { opacity: 0.15; }
+      50%      { opacity: 1; }
+    }
+
+    @keyframes v1FadeSlideIn {
+      0%   { opacity: 0; transform: translateX(-14px); }
+      100% { opacity: 1; transform: translateX(0); }
+    }
+
+    .v1-toast {
+      pointer-events: auto;
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      height: 54px;
+      cursor: pointer;
+      animation: v1FadeSlideIn 0.34s var(--ease-capsule) forwards;
+    }
+
+    .v1-aura-glow {
+      position: absolute;
+      left: -11px;
+      top: -11px;
+      width: 76px;
+      height: 76px;
+      border-radius: 9999px;
+      pointer-events: none;
+      animation: auraBreathe var(--pulse-duration) ease-in-out infinite;
+      transition: width 0.5s var(--ease-capsule), left 0.5s var(--ease-capsule), opacity 0.35s ease;
+      z-index: 0;
+    }
+
+    .v1-aura-ring {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 54px;
+      height: 54px;
+      border-radius: 9999px;
+      border: 2.5px solid rgba(255, 92, 92, 0.85);
+      pointer-events: none;
+      animation: auraRippleRing var(--pulse-duration) cubic-bezier(0.16, 1, 0.3, 1) infinite;
+      z-index: 0;
+    }
+
+    .v1-toast.is-expanded .v1-aura-glow {
+      width: calc(100% + 20px);
+      left: -10px;
+      opacity: 0.62;
+    }
+
+    .v1-toast.is-expanded .v1-aura-ring {
+      opacity: 0;
+      animation: none;
+    }
+
+    .v1-pill-body {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      height: 54px;
+      min-width: 54px;
+      max-width: 54px;
+      border-radius: 9999px;
+      border: 3px solid #ffffff;
+      overflow: hidden;
+      transition:
+        max-width 0.5s var(--ease-capsule),
+        padding-right 0.45s var(--ease-capsule),
+        box-shadow 0.35s ease;
+    }
+
+    .v1-toast.is-expanded .v1-pill-body {
+      max-width: 340px;
+      padding-right: 16px;
+    }
+
+    /* Ver 1 테마 팔레트 */
+    .v1-theme-danger .v1-pill-body {
+      background: linear-gradient(145deg, #ff5252 0%, #e11d48 58%, #be123c 100%);
+      box-shadow: 0 8px 18px rgba(225, 29, 72, 0.45), 0 3px 0 #881337, inset 0 2px 4px rgba(255,255,255,0.45);
+    }
+    .v1-theme-danger .v1-aura-glow {
+      background: radial-gradient(circle, rgba(255, 68, 68, 0.88) 0%, rgba(255, 136, 0, 0.45) 48%, rgba(255, 59, 48, 0) 75%);
+    }
+    .v1-theme-danger .v1-aura-ring { border-color: rgba(255, 82, 82, 0.85); }
+
+    .v1-theme-staff .v1-pill-body {
+      background: linear-gradient(145deg, #f43f5e 0%, #c026d3 65%, #86198f 100%);
+      box-shadow: 0 8px 18px rgba(192, 38, 211, 0.45), 0 3px 0 #701a75, inset 0 2px 4px rgba(255,255,255,0.45);
+    }
+    .v1-theme-staff .v1-aura-glow {
+      background: radial-gradient(circle, rgba(232, 121, 249, 0.88) 0%, rgba(244, 63, 94, 0.45) 48%, rgba(192, 38, 211, 0) 75%);
+    }
+    .v1-theme-staff .v1-aura-ring { border-color: rgba(232, 121, 249, 0.85); }
+
+    .v1-theme-warning .v1-pill-body {
+      background: linear-gradient(145deg, #fbbf24 0%, #ea580c 65%, #c2410c 100%);
+      box-shadow: 0 8px 18px rgba(234, 88, 12, 0.45), 0 3px 0 #9a3412, inset 0 2px 4px rgba(255,255,255,0.45);
+    }
+    .v1-theme-warning .v1-aura-glow {
+      background: radial-gradient(circle, rgba(251, 191, 36, 0.88) 0%, rgba(249, 115, 22, 0.45) 48%, rgba(234, 88, 12, 0) 75%);
+    }
+    .v1-theme-warning .v1-aura-ring { border-color: rgba(251, 191, 36, 0.85); }
+
+    .v1-theme-order .v1-pill-body {
+      background: linear-gradient(145deg, #38bdf8 0%, #2563eb 65%, #1d4ed8 100%);
+      box-shadow: 0 8px 18px rgba(37, 99, 235, 0.45), 0 3px 0 #1e3a8a, inset 0 2px 4px rgba(255,255,255,0.45);
+    }
+    .v1-theme-order .v1-aura-glow {
+      background: radial-gradient(circle, rgba(56, 189, 248, 0.88) 0%, rgba(37, 99, 235, 0.45) 48%, rgba(29, 78, 216, 0) 75%);
+    }
+    .v1-theme-order .v1-aura-ring { border-color: rgba(56, 189, 248, 0.85); }
+
+    .v1-theme-success .v1-pill-body {
+      background: linear-gradient(145deg, #34d399 0%, #059669 65%, #047857 100%);
+      box-shadow: 0 8px 18px rgba(5, 150, 105, 0.45), 0 3px 0 #064e3b, inset 0 2px 4px rgba(255,255,255,0.45);
+    }
+    .v1-theme-success .v1-aura-glow {
+      background: radial-gradient(circle, rgba(52, 211, 153, 0.88) 0%, rgba(16, 185, 129, 0.45) 48%, rgba(5, 150, 105, 0) 75%);
+    }
+    .v1-theme-success .v1-aura-ring { border-color: rgba(52, 211, 153, 0.85); }
+
+    .v1-icon-slot {
+      width: 48px;
+      height: 48px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      position: relative;
+    }
+
+    .v1-glint {
+      position: absolute;
+      top: -20%;
+      left: 0;
+      width: 16px;
+      height: 150%;
+      background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.78), transparent);
+      pointer-events: none;
+      animation: glintPass 3s ease-in-out infinite;
+    }
+
+    .v1-sparkle {
+      position: absolute;
+      z-index: 4;
+      color: #fef08a;
+      pointer-events: none;
+      filter: drop-shadow(0 0 4px rgba(255, 255, 255, 0.95));
+      animation: starTwinkle 2s ease-in-out infinite;
+    }
+    .v1-sp-1 { top: -4px; right: 2px; width: 13px; height: 13px; animation-delay: 0s; }
+    .v1-sp-2 { bottom: 0px; left: 2px; width: 11px; height: 11px; animation-delay: 0.7s; }
+    .v1-sp-3 { top: 9px; left: -5px; width: 10px; height: 10px; animation-delay: 1.35s; }
+
+    .v1-text-box {
+      display: flex;
+      flex-direction: column;
+      white-space: nowrap;
+      opacity: 0;
+      transform: translateX(-8px);
+      transition:
+        opacity 0.34s ease 0.1s,
+        transform 0.45s var(--ease-capsule) 0.06s;
+      padding-left: 2px;
+      padding-right: 4px;
+    }
+
+    .v1-toast.is-expanded .v1-text-box {
+      opacity: 1;
+      transform: translateX(0);
+    }
+
+    .v1-title {
+      font-size: 14px;
+      font-weight: 900;
+      color: #ffffff;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+      line-height: 1.2;
+    }
+
+    .v1-sub {
+      font-size: 11px;
+      font-weight: 700;
+      color: rgba(255, 255, 255, 0.88);
+      margin-top: 2px;
+    }
+
+    .v1-close-mini {
+      margin-left: 8px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(0, 0, 0, 0.25);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 900;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .v1-toast.is-expanded .v1-close-mini {
+      display: inline-flex;
+    }
+
+    /* =====================================================================
+       7. [VER 2] 컴팩트 사각 스낵바 스타일 & 모션 그래픽 (Zero-Bounce)
+       ===================================================================== */
+    @keyframes v2SlideIn {
+      0%   { opacity: 0; transform: translateX(-32px); }
+      100% { opacity: 1; transform: translateX(0); }
+    }
+
+    @keyframes v2SlideOut {
+      0%   { opacity: 1; transform: translateX(0); }
+      100% { opacity: 0; transform: translateX(-32px); }
+    }
+
+    @keyframes v2DangerRingPulse {
+      0%, 100% {
+        opacity: 0.45;
+        box-shadow: inset 0 0 0 1px rgba(244, 63, 94, 0.45), inset 3px 0 10px rgba(244, 63, 94, 0.35);
+      }
+      50% {
+        opacity: 1;
+        box-shadow: inset 0 0 0 1.5px rgba(251, 113, 133, 0.85), inset 5px 0 16px rgba(244, 63, 94, 0.68);
+      }
+    }
+
+    @keyframes v2Countdown {
+      0%   { transform: scaleX(1); }
+      100% { transform: scaleX(0); }
+    }
+
+    /* 모든 타입(위험/주의/VIP/완료)이 동일한 좌측 슬라이드 인 모션 공유 */
+    .v2-snackbar {
+      pointer-events: auto;
+      position: relative;
+      display: flex;
+      align-items: center;
+      width: 236px;
+      min-height: 46px;
+      padding: 7px 10px 8px 12px;
+      border-radius: 11px;
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      box-shadow: 0 8px 20px -4px rgba(0, 0, 0, 0.48);
+      overflow: hidden;
+      cursor: pointer;
+      touch-action: pan-y;
+      animation: v2SlideIn 0.45s var(--ease-capsule) forwards;
+      transition: transform 0.22s ease, opacity 0.22s ease, background-color 0.2s ease;
+    }
+
+    .v2-snackbar:hover {
+      background: rgba(15, 23, 42, 0.98);
+    }
+
+    .v2-snackbar.is-exiting {
+      animation: v2SlideOut 0.26s var(--ease-glide) forwards !important;
+      pointer-events: none;
+    }
+
+    /* 위험 알림 전용 테두리/글로우 펄스는 ::after 가상 요소로 분리하여 부모 슬라이드 인 애니메이션 보호 */
+    .v2-snackbar[data-severity="danger"]::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      animation: v2DangerRingPulse 1.6s ease-in-out infinite;
+    }
+
+    .v2-accent-bar {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 4.5px;
+      border-radius: 11px 0 0 11px;
+    }
+
+    .v2-icon-box {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      margin-right: 9px;
+      flex-shrink: 0;
+      border: 1px solid transparent;
+    }
+
+    .v2-content {
+      flex: 1;
+      min-width: 0;
+      padding-right: 4px;
+    }
+
+    .v2-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 1.25;
+    }
+
+    .v2-sub {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #cbd5e1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+      line-height: 1.2;
+    }
+
+    .v2-close-btn {
+      border: none;
+      background: transparent;
+      color: #94a3b8;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 2px 4px;
+      cursor: pointer;
+      border-radius: 5px;
+    }
+
+    .v2-close-btn:hover {
+      color: #ffffff;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .v2-progress-track {
+      position: absolute;
+      left: 4.5px;
+      right: 0;
+      bottom: 0;
+      height: 2.5px;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .v2-progress-fill {
+      height: 100%;
+      width: 100%;
+      transform-origin: left center;
+    }
+
+    /* Ver 2 테마 컬러 */
+    .v2-theme-danger .v2-accent-bar   { background: linear-gradient(180deg, #fb7185, #e11d48); }
+    .v2-theme-danger .v2-icon-box     { background: rgba(225, 29, 72, 0.25); border-color: rgba(251, 113, 133, 0.35); }
+    .v2-theme-danger .v2-progress-fill{ background: #fb7185; }
+
+    .v2-theme-staff .v2-accent-bar    { background: linear-gradient(180deg, #f472b6, #c026d3); }
+    .v2-theme-staff .v2-icon-box      { background: rgba(192, 38, 211, 0.25); border-color: rgba(232, 121, 249, 0.35); }
+    .v2-theme-staff .v2-progress-fill { background: #e879f9; }
+
+    .v2-theme-warning .v2-accent-bar  { background: linear-gradient(180deg, #fbbf24, #d97706); }
+    .v2-theme-warning .v2-icon-box    { background: rgba(217, 119, 6, 0.25); border-color: rgba(251, 191, 36, 0.35); }
+    .v2-theme-warning .v2-progress-fill{ background: #fbbf24; }
+
+    .v2-theme-order .v2-accent-bar    { background: linear-gradient(180deg, #38bdf8, #2563eb); }
+    .v2-theme-order .v2-icon-box      { background: rgba(37, 99, 235, 0.25); border-color: rgba(96, 165, 250, 0.35); }
+    .v2-theme-order .v2-progress-fill { background: #60a5fa; }
+
+    .v2-theme-success .v2-accent-bar  { background: linear-gradient(180deg, #34d399, #059669); }
+    .v2-theme-success .v2-icon-box    { background: rgba(5, 150, 105, 0.25); border-color: rgba(52, 211, 153, 0.35); }
+    .v2-theme-success .v2-progress-fill{ background: #34d399; }
+
+    /* =====================================================================
+       8. 하단 컨트롤 덱 (공통 알림 트리거 + 버전별 모션 옵션)
+       ===================================================================== */
+    .control-deck {
+      background: rgba(19, 28, 49, 0.88);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-subtle);
+      border-radius: 22px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.6);
+    }
+
+    .deck-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .deck-section-title {
+      font-size: 13px;
+      font-weight: 800;
+      color: #e2e8f0;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .utility-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .util-btn {
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: #1e293b;
+      color: #e2e8f0;
+      font-family: var(--font-ui);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+
+    .util-btn:hover {
+      background: #334155;
+    }
+
+    .util-btn-burst {
+      background: rgba(79, 70, 229, 0.28);
+      border-color: rgba(129, 140, 248, 0.45);
+      color: #c7d2fe;
+    }
+
+    .util-btn-burst:hover {
+      background: rgba(79, 70, 229, 0.42);
+    }
+
+    .util-btn-dismiss-top {
+      background: rgba(244, 63, 94, 0.22);
+      border-color: rgba(251, 113, 133, 0.42);
+      color: #fecdd3;
+    }
+
+    .util-btn-dismiss-top:hover {
+      background: rgba(244, 63, 94, 0.35);
+    }
+
+    .util-btn-burst {
+      background: rgba(79, 70, 229, 0.28);
+      border-color: rgba(129, 140, 248, 0.45);
+      color: #c7d2fe;
+    }
+
+    .util-btn-burst:hover {
+      background: rgba(79, 70, 229, 0.42);
+    }
+
+    /* 6종 이벤트 트리거 버튼 그리드 */
+    .trigger-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 9px;
+    }
+
+    @media (max-width: 780px) {
+      .trigger-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .warehouse-zones-grid {
+        grid-template-columns: 1fr;
+        overflow-y: auto;
+      }
+      .landscape-device {
+        aspect-ratio: auto;
+        min-height: 430px;
+      }
+    }
+
+    @media (max-width: 480px) {
+      .trigger-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .trigger-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 10px 13px;
+      border-radius: 13px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #0f172a;
+      color: #f8fafc;
+      font-family: var(--font-ui);
+      font-size: 12.5px;
+      font-weight: 800;
+      cursor: pointer;
+      text-align: left;
+      transition: transform 0.12s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .trigger-btn:hover {
+      background: #17233c;
+      transform: translateY(-1px);
+    }
+
+    .trigger-btn[data-tone="danger"]  { border-left: 4px solid #f43f5e; }
+    .trigger-btn[data-tone="staff"]   { border-left: 4px solid #d946ef; }
+    .trigger-btn[data-tone="warning"] { border-left: 4px solid #f59e0b; }
+    .trigger-btn[data-tone="order"]   { border-left: 4px solid #38bdf8; }
+    .trigger-btn[data-tone="success"] { border-left: 4px solid #10b981; }
+
+    .trigger-tag {
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #94a3b8;
+      flex-shrink: 0;
+    }
+
+    /* 모드별 전용 옵션 바 */
+    .mode-options-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(148, 163, 184, 0.16);
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+
+    .mode-controls-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .option-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: #0f172a;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      padding: 6px 11px;
+      border-radius: 10px;
+      font-weight: 700;
+    }
+
+    .option-chip input[type="range"] {
+      width: 90px;
+      accent-color: #f43f5e;
+      cursor: pointer;
+    }
+
+    .switch-pill {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+    }
+
+    .switch-pill input {
+      appearance: none;
+      width: 34px;
+      height: 19px;
+      background: #334155;
+      border-radius: 999px;
+      position: relative;
+      cursor: pointer;
+      transition: background 0.2s ease;
+    }
+
+    .switch-pill input::after {
+      content: '';
+      position: absolute;
+      top: 2.5px;
+      left: 2.5px;
+      width: 14px;
+      height: 14px;
+      background: #ffffff;
+      border-radius: 50%;
+      transition: transform 0.2s ease;
+    }
+
+    .switch-pill input:checked {
+      background: #0ea5e9;
+    }
+
+    .switch-pill input:checked::after {
+      transform: translateX(15px);
+    }
+
+    .ux-hint-text {
+      font-size: 11.5px;
+      color: #94a3b8;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- =================================================================
+         1. 상단 헤더 & 버전 스위처
+         ================================================================= -->
+    <header class="top-header">
+      <div class="title-group">
+        <div class="title-badge">
+          <span class="dot"></span>
+          <span>LANDSCAPE 19.5:9 • TOAST UI COMPARATOR</span>
+        </div>
+        <h1 class="main-title">택배물류 타이쿤 UI 프로토타입 비교기</h1>
+      </div>
+
+      <div class="version-switcher" role="tablist" aria-label="토스트 UI 버전 선택">
+        <button type="button" class="ver-btn active" data-ver="v1" role="tab" aria-selected="true">
+          <span>Ver 1: 원형 ➔ 캡슐 확장형</span>
+          <span class="ver-pill-tag">54px</span>
+        </button>
+        <button type="button" class="ver-btn" data-ver="v2" role="tab" aria-selected="false">
+          <span>Ver 2: 슬림 사각 스낵바형</span>
+          <span class="ver-pill-tag">236px</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- =================================================================
+         2. 가로형 (19.5:9) 모바일 게임 뷰포트
+         ================================================================= -->
+    <section class="viewport-stage">
+      <div class="landscape-device" id="gameViewport">
+        <!-- 좌측 모바일 Safe-Area 노치 -->
+        <div class="left-notch" title="모바일 가로 노치 안전 영역"></div>
+        <div class="safe-area-guide"></div>
+
+        <!-- 2.5D 아이소메트릭 창고 바닥 -->
+        <div class="warehouse-floor-bg"></div>
+
+        <!-- 상단 인게임 HUD -->
+        <div class="ingame-hud">
+          <div class="hud-left-cluster">
+            <div class="hud-chip">
+              <span class="hud-lv-badge">LV.7</span>
+              <span>제2 물류허브</span>
+            </div>
+            <span class="mode-watermark" id="activeModeIndicator">현재 보기: Ver 1 (원형 ➔ 캡슐 확장형)</span>
+          </div>
+
+          <div class="hud-right-cluster">
+            <div class="hud-chip">
+              <span>💰</span>
+              <span class="hud-gold-val" id="hudGoldText">12,450G</span>
+            </div>
+            <div class="hud-chip">
+              <span>🚚</span>
+              <span class="hud-truck-val" id="hudTruckText">상차 트럭 2/3</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ★ 좌측 Safe-Area 토스트 렌더링 레이어 ★ -->
+        <div id="toastLayer" class="toast-overlay-layer" aria-live="polite"></div>
+
+        <!-- 2.5D 물류센터 6개 구역 맵 -->
+        <div class="warehouse-zones-grid">
+          <!-- 좌측: 하차도크 -->
+          <div class="zone-card" id="zone-dock" data-zone-name="하차도크">
+            <div class="zone-header">
+              <span class="zone-title">📦 하차도크</span>
+              <span class="zone-status-tag tag-danger">적체 주의</span>
+            </div>
+            <div class="conveyor-track">
+              <span class="belt-item" style="animation-delay: 0s;">📦</span>
+              <span class="belt-item" style="animation-delay: 1.4s;">🎁</span>
+            </div>
+            <div class="zone-parcels">
+              <span>하차 벨트</span>
+              <span>18 / 20</span>
+            </div>
+          </div>
+
+          <!-- 중앙 2x2: A적재구역, B적재구역, C적재구역, 알바 휴게실 -->
+          <div class="center-subgrid">
+            <div class="zone-card" id="zone-A" data-zone-name="A적재구역">
+              <div class="zone-header">
+                <span class="zone-title">🟥 A적재구역</span>
+                <span class="zone-status-tag tag-danger">가득 참</span>
+              </div>
+              <div class="zone-meter">
+                <div class="zone-meter-fill" style="width: 100%; background: #ef4444;"></div>
+              </div>
+              <div class="zone-parcels">
+                <span>📦📦📦📦📦</span>
+                <span>20/20</span>
+              </div>
+            </div>
+
+            <div class="zone-card" id="zone-B" data-zone-name="B적재구역">
+              <div class="zone-header">
+                <span class="zone-title">🟨 B적재구역</span>
+                <span class="zone-status-tag tag-warning">잔여 15%</span>
+              </div>
+              <div class="zone-meter">
+                <div class="zone-meter-fill" style="width: 85%; background: #f59e0b;"></div>
+              </div>
+              <div class="zone-parcels">
+                <span>📦📦📦📦</span>
+                <span>17/20</span>
+              </div>
+            </div>
+
+            <div class="zone-card" id="zone-C" data-zone-name="C적재구역">
+              <div class="zone-header">
+                <span class="zone-title">🟦 C적재구역</span>
+                <span class="zone-status-tag tag-normal">여유</span>
+              </div>
+              <div class="zone-meter">
+                <div class="zone-meter-fill" style="width: 45%; background: #10b981;"></div>
+              </div>
+              <div class="zone-parcels">
+                <span>📦📦</span>
+                <span>9/20</span>
+              </div>
+            </div>
+
+            <div class="zone-card" id="zone-staff" data-zone-name="알바 휴게실">
+              <div class="zone-header">
+                <span class="zone-title">☕ 알바 휴게실</span>
+                <span class="zone-status-tag tag-danger">김알바 한계</span>
+              </div>
+              <div class="zone-meter">
+                <div class="zone-meter-fill" style="width: 94%; background: #d946ef;"></div>
+              </div>
+              <div class="zone-parcels">
+                <span>👷 김알바</span>
+                <span>스트레스 94%</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 우측: 상차 게이트 -->
+          <div class="zone-card" id="zone-gate" data-zone-name="상차 게이트">
+            <div class="zone-header">
+              <span class="zone-title">🚛 상차 게이트</span>
+              <span class="zone-status-tag tag-info">2/3 도킹</span>
+            </div>
+            <div class="conveyor-track">
+              <span class="belt-item" style="animation-delay: 0.5s;">🚚</span>
+              <span class="belt-item" style="animation-delay: 1.9s;">📦</span>
+            </div>
+            <div class="zone-parcels">
+              <span>출차 대기</span>
+              <span>1번·2번 트럭</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         3. 하단 컨트롤 덱 (공통 트리거 + 버전별 빠른 제어)
+         ================================================================= -->
+    <section class="control-deck">
+      <div class="deck-top-row">
+        <div class="deck-section-title">
+          <span>🎮 인게임 알림 이벤트 호출 (버전 전환 시 현재 알림 그대로 유지)</span>
+        </div>
+        <div class="utility-actions">
+          <button type="button" class="util-btn util-btn-dismiss-top" id="btnDismissTop">
+            ⬆️ 맨 위 알림 닫기 (상단 이동 테스트)
+          </button>
+          <button type="button" class="util-btn util-btn-burst" id="btnBurstDemo">
+            ⚡ 다중 알림 테스트 (3개 연속)
+          </button>
+          <button type="button" class="util-btn" id="btnClearAll">
+            🧹 전체 초기화 (Clear)
+          </button>
+        </div>
+      </div>
+
+      <!-- 6종 알림 트리거 버튼 -->
+      <div class="trigger-grid">
+        <button type="button" class="trigger-btn" data-tone="danger" data-preset="zoneA">
+          <span>🚨 A적재구역 가득 참!</span>
+          <span class="trigger-tag">위험</span>
+        </button>
+        <button type="button" class="trigger-btn" data-tone="danger" data-preset="dockFull">
+          <span>🚨 하차도크 가득 참!</span>
+          <span class="trigger-tag">위험</span>
+        </button>
+        <button type="button" class="trigger-btn" data-tone="staff" data-preset="staffStress">
+          <span>🔥 김알바 스트레스 폭발 직전!</span>
+          <span class="trigger-tag">알바</span>
+        </button>
+        <button type="button" class="trigger-btn" data-tone="warning" data-preset="zoneBWarn">
+          <span>⚠️ B적재구역 잔여 공간 15%</span>
+          <span class="trigger-tag">주의</span>
+        </button>
+        <button type="button" class="trigger-btn" data-tone="order" data-preset="vipOrder">
+          <span>⚡ VIP 특급 주문 도착!</span>
+          <span class="trigger-tag">주문</span>
+        </button>
+        <button type="button" class="trigger-btn" data-tone="success" data-preset="truckDone">
+          <span>🚚 1번 트럭 상차 완료! (+1,200G)</span>
+          <span class="trigger-tag">완료</span>
+        </button>
+      </div>
+
+      <!-- 버전별 전용 컨트롤 바 -->
+      <div class="mode-options-bar">
+        <!-- Ver 1 전용 옵션 -->
+        <div class="mode-controls-group" id="v1Controls">
+          <button type="button" class="util-btn" id="btnToggleAllV1">
+            ↔️ 전체 펼치기 / 접기
+          </button>
+          <div class="option-chip">
+            <span>✨ 발광 속도</span>
+            <input type="range" id="v1PulseSlider" min="0.9" max="3.6" step="0.1" value="2.1" />
+            <span id="v1PulseLabel">2.1s</span>
+          </div>
+          <label class="option-chip switch-pill">
+            <input type="checkbox" id="v1AutoCollapseChk" checked />
+            <span>펼침 후 4초 자동 복귀</span>
+          </label>
+        </div>
+
+        <!-- Ver 2 전용 옵션 -->
+        <div class="mode-controls-group" id="v2Controls" style="display: none;">
+          <label class="option-chip switch-pill">
+            <input type="checkbox" id="v2AutoDismissChk" checked />
+            <span>자동 소멸 ON/OFF (4초)</span>
+          </label>
+          <span class="ux-hint-text">
+            💡 스낵바 <b>클릭</b> 시 맵 구역 하이라이트 / <b>왼쪽 스와이프(드래그)</b> 시 즉시 닫힘
+          </span>
+        </div>
+
+        <span class="ux-hint-text" id="v1HintText">
+          💡 원형 아이콘 <b>클릭</b> 시 가로 캡슐로 천천히 스르륵 확장 / 윗 알림 종료 시 아래 알림이 부드럽게 위로 이동
+        </span>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      // =====================================================================
+      // 상태 관리 (기존 DOM 노드를 재렌더링하지 않고 개별 추가/제거하여 자연스러운 상단 이동 보장)
+      // =====================================================================
+      let currentVersion = 'v1'; // 'v1' | 'v2'
+      let activeAlerts = [];     // { uid, presetKey, expanded, closing }
+      let uidCounter = 0;
+
+      let goldAmount = 12450;
+      let v1AutoCollapse = true;
+      let v2AutoDismiss = true;
+
+      const V1_TIMERS = new Map();
+      const V2_TIMERS = new Map();
+
+      // DOM 참조
+      const toastLayer = document.getElementById('toastLayer');
+      const activeModeIndicator = document.getElementById('activeModeIndicator');
+      const hudGoldText = document.getElementById('hudGoldText');
+      const v1Controls = document.getElementById('v1Controls');
+      const v2Controls = document.getElementById('v2Controls');
+      const v1HintText = document.getElementById('v1HintText');
+
+      // 6종 물류 타이쿤 알림 프리셋 정의
+      const ALERT_PRESETS = {
+        zoneA: {
+          icon: '🚨',
+          title: 'A적재구역 가득 참!',
+          sub: '터치하여 A구역 비우기 ›',
+          severity: 'danger',
+          v1Theme: 'v1-theme-danger',
+          v2Theme: 'v2-theme-danger',
+          targetZone: 'zone-A',
+          pingType: 'danger'
+        },
+        dockFull: {
+          icon: '🚨',
+          title: '하차도크 가득 참!',
+          sub: '컨베이어 적체 확인 ›',
+          severity: 'danger',
+          v1Theme: 'v1-theme-danger',
+          v2Theme: 'v2-theme-danger',
+          targetZone: 'zone-dock',
+          pingType: 'danger'
+        },
+        staffStress: {
+          icon: '🔥',
+          title: '김알바 스트레스 폭발 직전!',
+          sub: '휴게실 이동 또는 격려 필요 ›',
+          severity: 'danger',
+          v1Theme: 'v1-theme-staff',
+          v2Theme: 'v2-theme-staff',
+          targetZone: 'zone-staff',
+          pingType: 'danger'
+        },
+        zoneBWarn: {
+          icon: '⚠️',
+          title: 'B적재구역 잔여 20% 미만',
+          sub: '출차 트럭 우선 배정 권장',
+          severity: 'warning',
+          v1Theme: 'v1-theme-warning',
+          v2Theme: 'v2-theme-warning',
+          targetZone: 'zone-B',
+          pingType: 'danger'
+        },
+        vipOrder: {
+          icon: '⚡',
+          title: 'VIP 특급 주문 도착!',
+          sub: 'C구역 특급 화물 상차 대기',
+          severity: 'info',
+          v1Theme: 'v1-theme-order',
+          v2Theme: 'v2-theme-order',
+          targetZone: 'zone-C',
+          pingType: 'success'
+        },
+        truckDone: {
+          icon: '🚚',
+          title: '1번 트럭 상차 완료! (+1,200G)',
+          sub: '정시 출차 보너스 지급 완료',
+          severity: 'success',
+          v1Theme: 'v1-theme-success',
+          v2Theme: 'v2-theme-success',
+          targetZone: 'zone-gate',
+          pingType: 'success',
+          goldDelta: 1200
+        }
+      };
+
+      // =====================================================================
+      // 맵 구역 하이라이트 펄스
+      // =====================================================================
+      function pingWarehouseZone(zoneId, pingType = 'danger') {
+        const el = document.getElementById(zoneId);
+        if (!el) return;
+        el.classList.remove('is-pinged', 'is-pinged-success');
+        void el.offsetWidth; // reflow
+        el.classList.add(pingType === 'success' ? 'is-pinged-success' : 'is-pinged');
+      }
+
+      // =====================================================================
+      // 개별 알림 상태 변경 (기존 DOM을 지우지 않고 클래스만 부드럽게 토글)
+      // =====================================================================
+      function setV1ExpandedState(uid, expanded) {
+        const alertObj = activeAlerts.find(a => a.uid === uid && !a.closing);
+        if (!alertObj) return;
+        alertObj.expanded = expanded;
+
+        const slot = toastLayer.querySelector(`.toast-slot[data-uid="${uid}"]`);
+        const toastEl = slot ? slot.querySelector('.v1-toast') : null;
+        if (toastEl) {
+          toastEl.classList.toggle('is-expanded', expanded);
+        }
+
+        if (expanded) {
+          scheduleV1Collapse(uid);
+        } else {
+          clearAlertTimers(uid);
+        }
+      }
+
+      function triggerAlert(presetKey) {
+        const preset = ALERT_PRESETS[presetKey];
+        if (!preset) return;
+
+        // 보상 골드 반영
+        if (preset.goldDelta) {
+          goldAmount += preset.goldDelta;
+          hudGoldText.textContent = `${goldAmount.toLocaleString()}G`;
+        }
+
+        // 해당 구역 맵에서도 즉시 시각 피드백 펄스
+        pingWarehouseZone(preset.targetZone, preset.pingType);
+
+        // 동일 프리셋 알림이 이미 활성 상태면 중복 생성 없이 기존 알림만 갱신
+        const existing = activeAlerts.find(a => a.presetKey === presetKey && !a.closing);
+        if (existing) {
+          if (currentVersion === 'v1') {
+            setV1ExpandedState(existing.uid, true);
+          } else {
+            resetV2ProgressAnimation(existing.uid);
+            scheduleV2Dismiss(existing.uid);
+          }
+          return;
+        }
+
+        // 활성 알림이 3개 이상이면 가장 오래된(맨 위) 알림을 높이 축소하며 퇴장시킴
+        const visibleAlerts = activeAlerts.filter(a => !a.closing);
+        if (visibleAlerts.length >= 3) {
+          removeAlert(visibleAlerts[0].uid);
+        }
+
+        const newAlert = {
+          uid: `alert-${++uidCounter}`,
+          presetKey,
+          expanded: false,
+          closing: false
+        };
+
+        activeAlerts.push(newAlert);
+        appendToastSlot(newAlert, preset);
+
+        if (currentVersion === 'v2' && v2AutoDismiss) {
+          scheduleV2Dismiss(newAlert.uid);
+        }
+      }
+
+      /**
+       * 상단 알림 종료 시 높이와 여백을 스르륵 접어 아래 알림들이 자연스럽게 위로 미끄러짐
+       */
+      function removeAlert(uid) {
+        const alertObj = activeAlerts.find(a => a.uid === uid);
+        if (!alertObj || alertObj.closing) return;
+        alertObj.closing = true;
+        clearAlertTimers(uid);
+
+        const slot = toastLayer.querySelector(`.toast-slot[data-uid="${uid}"]`);
+        if (!slot) {
+          activeAlerts = activeAlerts.filter(a => a.uid !== uid);
+          return;
+        }
+
+        // Ver 2 카드가 있다면 좌측 페이드슬라이드 아웃 클래스 병행
+        const v2Card = slot.querySelector('.v2-snackbar');
+        if (v2Card) {
+          v2Card.classList.add('is-exiting');
+        }
+
+        // 현재 실제 높이를 고정한 뒤 다음 프레임에 0으로 트랜지션하여 부드러운 상단 이동 유도
+        slot.style.maxHeight = `${slot.offsetHeight}px`;
+        void slot.offsetHeight; // force reflow
+        slot.classList.add('is-collapsing');
+
+        setTimeout(() => {
+          slot.remove();
+          activeAlerts = activeAlerts.filter(a => a.uid !== uid);
+        }, 390);
+      }
+
+      function clearAlertTimers(uid) {
+        if (V1_TIMERS.has(uid)) {
+          clearTimeout(V1_TIMERS.get(uid));
+          V1_TIMERS.delete(uid);
+        }
+        if (V2_TIMERS.has(uid)) {
+          clearTimeout(V2_TIMERS.get(uid));
+          V2_TIMERS.delete(uid);
+        }
+      }
+
+      function scheduleV1Collapse(uid) {
+        clearAlertTimers(uid);
+        if (!v1AutoCollapse) return;
+        const t = setTimeout(() => {
+          setV1ExpandedState(uid, false);
+        }, 4000);
+        V1_TIMERS.set(uid, t);
+      }
+
+      function scheduleV2Dismiss(uid) {
+        clearAlertTimers(uid);
+        if (!v2AutoDismiss) return;
+        const t = setTimeout(() => {
+          removeAlert(uid);
+        }, 4000);
+        V2_TIMERS.set(uid, t);
+      }
+
+      function resetV2ProgressAnimation(uid) {
+        const slot = toastLayer.querySelector(`.toast-slot[data-uid="${uid}"]`);
+        if (!slot) return;
+        const track = slot.querySelector('.v2-progress-track');
+        const fill = slot.querySelector('.v2-progress-fill');
+        if (!track || !fill) return;
+
+        if (!v2AutoDismiss) {
+          track.style.display = 'none';
+          fill.style.animation = 'none';
+          return;
+        }
+        track.style.display = '';
+        fill.style.animation = 'none';
+        void fill.offsetWidth;
+        fill.style.animation = 'v2Countdown 4000ms linear forwards';
+      }
+
+      // =====================================================================
+      // DOM 노드 생성 (새 알림 1개만 추가하거나 버전 전환 시 전체 구성)
+      // =====================================================================
+      function appendToastSlot(alert, preset) {
+        const slot = document.createElement('div');
+        slot.className = 'toast-slot';
+        slot.dataset.uid = alert.uid;
+
+        if (currentVersion === 'v1') {
+          slot.appendChild(createV1Element(alert, preset));
+        } else {
+          slot.appendChild(createV2Element(alert, preset));
+        }
+
+        toastLayer.appendChild(slot);
+      }
+
+      function rebuildAllToastSlots() {
+        toastLayer.innerHTML = '';
+        activeAlerts
+          .filter(a => !a.closing)
+          .forEach(alert => {
+            const preset = ALERT_PRESETS[alert.presetKey];
+            if (preset) appendToastSlot(alert, preset);
+          });
+      }
+
+      // [Ver 1] 원형 ➔ 캡슐 모핑 배지 DOM 생성
+      function createV1Element(alert, preset) {
+        const wrapper = document.createElement('div');
+        wrapper.className = `v1-toast ${preset.v1Theme} ${alert.expanded ? 'is-expanded' : ''}`;
+        wrapper.dataset.uid = alert.uid;
+
+        wrapper.innerHTML = `
+          <div class="v1-aura-glow"></div>
+          <div class="v1-aura-ring"></div>
+
+          <svg class="v1-sparkle v1-sp-1" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 1L14.8 9.2L23 12L14.8 14.8L12 23L9.2 14.8L1 12L9.2 9.2L12 1Z"/>
+          </svg>
+          <svg class="v1-sparkle v1-sp-2" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 1L14.8 9.2L23 12L14.8 14.8L12 23L9.2 14.8L1 12L9.2 9.2L12 1Z"/>
+          </svg>
+          <svg class="v1-sparkle v1-sp-3" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 1L14.8 9.2L23 12L14.8 14.8L12 23L9.2 14.8L1 12L9.2 9.2L12 1Z"/>
+          </svg>
+
+          <div class="v1-pill-body">
+            <div class="v1-glint"></div>
+            <div class="v1-icon-slot">${preset.icon}</div>
+            <div class="v1-text-box">
+              <div class="v1-title">${preset.title}</div>
+              <div class="v1-sub">${preset.sub}</div>
+            </div>
+            <button type="button" class="v1-close-mini" title="알림 해제">✕</button>
+          </div>
+        `;
+
+        // 닫기(해제) 버튼: 높이 축소 트랜지션으로 부드럽게 제거
+        wrapper.querySelector('.v1-close-mini').addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeAlert(alert.uid);
+        });
+
+        // 배지 클릭 인터랙션: 접힘 상태면 천천히 캡슐로 확장, 펼쳐진 상태면 대상 구역 하이라이트 후 접힘
+        wrapper.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!alert.expanded) {
+            activeAlerts.forEach(a => {
+              if (a.uid !== alert.uid && a.expanded) {
+                setV1ExpandedState(a.uid, false);
+              }
+            });
+            setV1ExpandedState(alert.uid, true);
+          } else {
+            pingWarehouseZone(preset.targetZone, preset.pingType);
+            setV1ExpandedState(alert.uid, false);
+          }
+        });
+
+        return wrapper;
+      }
+
+      // [Ver 2] 컴팩트 사각 스낵바 DOM 생성
+      function createV2Element(alert, preset) {
+        const card = document.createElement('div');
+        card.className = `v2-snackbar ${preset.v2Theme}`;
+        card.dataset.uid = alert.uid;
+        card.dataset.severity = preset.severity;
+
+        const progressStyle = v2AutoDismiss
+          ? 'animation: v2Countdown 4000ms linear forwards;'
+          : 'display: none;';
+
+        card.innerHTML = `
+          <div class="v2-accent-bar"></div>
+          <div class="v2-icon-box">${preset.icon}</div>
+          <div class="v2-content">
+            <div class="v2-title">${preset.title}</div>
+            <div class="v2-sub">${preset.sub}</div>
+          </div>
+          <button type="button" class="v2-close-btn" aria-label="닫기">✕</button>
+          <div class="v2-progress-track" style="${v2AutoDismiss ? '' : 'display:none;'}">
+            <div class="v2-progress-fill" style="${progressStyle}"></div>
+          </div>
+        `;
+
+        // 닫기 버튼
+        card.querySelector('.v2-close-btn').addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeAlert(alert.uid);
+        });
+
+        // 본문 클릭 시 대상 구역 하이라이트 + 스낵바 닫기
+        card.addEventListener('click', () => {
+          pingWarehouseZone(preset.targetZone, preset.pingType);
+          removeAlert(alert.uid);
+        });
+
+        // 왼쪽 스와이프(드래그) 닫기 제스처
+        attachLeftSwipeDismiss(card, alert.uid);
+
+        return card;
+      }
+
+      function attachLeftSwipeDismiss(card, uid) {
+        let startX = 0;
+        let currentX = 0;
+        let dragging = false;
+
+        const onStart = (x) => {
+          startX = x;
+          currentX = x;
+          dragging = true;
+          card.style.transition = 'none';
+        };
+
+        const onMove = (x) => {
+          if (!dragging) return;
+          currentX = x;
+          const dx = currentX - startX;
+          if (dx < 0) {
+            card.style.transform = `translateX(${dx}px)`;
+            card.style.opacity = Math.max(0.2, 1 + dx / 140);
+          }
+        };
+
+        const onEnd = () => {
+          if (!dragging) return;
+          dragging = false;
+          const dx = currentX - startX;
+          card.style.transition = '';
+          if (dx < -55) {
+            removeAlert(uid);
+          } else {
+            card.style.transform = '';
+            card.style.opacity = '';
+          }
+        };
+
+        card.addEventListener('touchstart', (e) => onStart(e.touches[0].clientX), { passive: true });
+        card.addEventListener('touchmove', (e) => onMove(e.touches[0].clientX), { passive: true });
+        card.addEventListener('touchend', onEnd);
+
+        card.addEventListener('mousedown', (e) => onStart(e.clientX));
+        window.addEventListener('mousemove', (e) => onMove(e.clientX));
+        window.addEventListener('mouseup', onEnd);
+      }
+
+      // =====================================================================
+      // 버전 전환 (Ver 1 <-> Ver 2) 핸들러
+      // =====================================================================
+      function switchVersion(targetVer) {
+        if (currentVersion === targetVer) return;
+        currentVersion = targetVer;
+
+        // 상단 세그먼트 버튼 UI 갱신
+        document.querySelectorAll('.ver-btn').forEach(btn => {
+          const isTarget = btn.dataset.ver === targetVer;
+          btn.classList.toggle('active', isTarget);
+          btn.setAttribute('aria-selected', isTarget ? 'true' : 'false');
+        });
+
+        // 버전별 전용 컨트롤 & 안내 텍스트 전환
+        if (targetVer === 'v1') {
+          activeModeIndicator.textContent = '현재 보기: Ver 1 (원형 ➔ 캡슐 모핑)';
+          v1Controls.style.display = 'flex';
+          v1HintText.style.display = 'inline';
+          v2Controls.style.display = 'none';
+          V2_TIMERS.forEach(t => clearTimeout(t));
+          V2_TIMERS.clear();
+        } else {
+          activeModeIndicator.textContent = '현재 보기: Ver 2 (컴팩트 사각 스낵바)';
+          v1Controls.style.display = 'none';
+          v1HintText.style.display = 'none';
+          v2Controls.style.display = 'flex';
+          V1_TIMERS.forEach(t => clearTimeout(t));
+          V1_TIMERS.clear();
+
+          if (v2AutoDismiss) {
+            activeAlerts.forEach(a => {
+              if (!a.closing) scheduleV2Dismiss(a.uid);
+            });
+          }
+        }
+
+        rebuildAllToastSlots();
+      }
+
+      // =====================================================================
+      // 이벤트 리스너 바인딩
+      // =====================================================================
+      document.querySelectorAll('.ver-btn').forEach(btn => {
+        btn.addEventListener('click', () => switchVersion(btn.dataset.ver));
+      });
+
+      document.querySelectorAll('.trigger-btn').forEach(btn => {
+        btn.addEventListener('click', () => triggerAlert(btn.dataset.preset));
+      });
+
+      // 맨 위 알림 닫기 (아래 알림들이 위로 부드럽게 미끄러지는 동작 즉시 확인)
+      document.getElementById('btnDismissTop').addEventListener('click', () => {
+        const firstVisible = activeAlerts.find(a => !a.closing);
+        if (firstVisible) {
+          removeAlert(firstVisible.uid);
+        }
+      });
+
+      // 다중 알림 테스트 (3개 연속)
+      document.getElementById('btnBurstDemo').addEventListener('click', () => {
+        const seq = ['zoneA', 'dockFull', 'staffStress'];
+        seq.forEach((key, idx) => {
+          setTimeout(() => triggerAlert(key), idx * 240);
+        });
+      });
+
+      // 전체 초기화
+      document.getElementById('btnClearAll').addEventListener('click', () => {
+        activeAlerts.forEach(a => clearAlertTimers(a.uid));
+        activeAlerts = [];
+        toastLayer.innerHTML = '';
+      });
+
+      // Ver 1 전용: 전체 펼치기 / 접기 (DOM 재생성 없이 클래스만 토글)
+      document.getElementById('btnToggleAllV1').addEventListener('click', () => {
+        const visibleAlerts = activeAlerts.filter(a => !a.closing);
+        if (visibleAlerts.length === 0) {
+          triggerAlert('zoneA');
+          return;
+        }
+        const anyCollapsed = visibleAlerts.some(a => !a.expanded);
+        visibleAlerts.forEach(a => {
+          setV1ExpandedState(a.uid, anyCollapsed);
+        });
+      });
+
+      // Ver 1 전용: 발광 호흡 속도 슬라이더
+      const v1PulseSlider = document.getElementById('v1PulseSlider');
+      const v1PulseLabel = document.getElementById('v1PulseLabel');
+      v1PulseSlider.addEventListener('input', (e) => {
+        const val = parseFloat(e.target.value).toFixed(1);
+        document.documentElement.style.setProperty('--pulse-duration', `${val}s`);
+        v1PulseLabel.textContent = `${val}s`;
+      });
+
+      // Ver 1 전용: 자동 복귀 토글
+      document.getElementById('v1AutoCollapseChk').addEventListener('change', (e) => {
+        v1AutoCollapse = e.target.checked;
+        if (v1AutoCollapse) {
+          activeAlerts.forEach(a => {
+            if (!a.closing && a.expanded) scheduleV1Collapse(a.uid);
+          });
+        } else {
+          V1_TIMERS.forEach(t => clearTimeout(t));
+          V1_TIMERS.clear();
+        }
+      });
+
+      // Ver 2 전용: 자동 소멸 토글 (기존 카드의 진행 바만 업데이트)
+      document.getElementById('v2AutoDismissChk').addEventListener('change', (e) => {
+        v2AutoDismiss = e.target.checked;
+        activeAlerts.forEach(a => {
+          if (a.closing) return;
+          resetV2ProgressAnimation(a.uid);
+          if (v2AutoDismiss) {
+            scheduleV2Dismiss(a.uid);
+          } else {
+            clearAlertTimers(a.uid);
+          }
+        });
+      });
+
+      // 창고 맵 구역 직접 클릭 시 피드백
+      document.querySelectorAll('.zone-card').forEach(card => {
+        card.addEventListener('click', () => {
+          pingWarehouseZone(card.id, 'info');
+        });
+      });
+
+      // 빈 게임 배경 클릭 시 Ver 1 펼쳐진 캡슐 접기 (DOM 재생성 없이 부드럽게 축소)
+      document.getElementById('gameViewport').addEventListener('click', (e) => {
+        if (currentVersion === 'v1' && !e.target.closest('.v1-toast') && !e.target.closest('.zone-card')) {
+          activeAlerts.forEach(a => {
+            if (!a.closing && a.expanded) {
+              setV1ExpandedState(a.uid, false);
+            }
+          });
+        }
+      });
+
+      // 초기 로드 시 샘플 위험 알림 2개 표시 (위/아래 이동을 바로 테스트할 수 있도록 구성)
+      window.addEventListener('DOMContentLoaded', () => {
+        triggerAlert('zoneA');
+        setTimeout(() => triggerAlert('dockFull'), 180);
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>구역 표기 UI / 오브젝트 5가지 시안 (인사담당 · 사무실 · 사장실 · 휴게실)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    .game-ui {
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Malgun Gothic", sans-serif;
+    }
+    .mono-num {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 1. 바닥 스텐실 (쿼터뷰 바닥에 누워있는 느낌) */
+    .floor-stencil {
+      transform: perspective(600px) rotateX(28deg);
+      transform-origin: center center;
+    }
+
+    /* 2. 매달린 안내판 살짝 흔들림 */
+    @keyframes gentleSwing {
+      0%, 100% { transform: rotate(-1.2deg); }
+      50% { transform: rotate(1.2deg); }
+    }
+    .swing-sign {
+      transform-origin: top center;
+      animation: gentleSwing 3.6s ease-in-out infinite;
+    }
+    .swing-sign:hover {
+      animation-duration: 1.2s;
+    }
+
+    /* 5. 플로팅 배지 둥실 애니메이션 */
+    @keyframes gentleBob {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-4px); }
+    }
+    .bob-badge {
+      animation: gentleBob 2.6s ease-in-out infinite;
+    }
+
+    /* 바닥 텍스처 프리셋 */
+    .bg-floor-warehouse {
+      background-color: #C9B99F;
+      background-image:
+        linear-gradient(rgba(74, 55, 40, 0.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(74, 55, 40, 0.08) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+    .bg-floor-wood {
+      background-color: #D7BA92;
+      background-image: repeating-linear-gradient(
+        0deg,
+        rgba(74, 55, 40, 0.07) 0px,
+        rgba(74, 55, 40, 0.07) 1px,
+        transparent 1px,
+        transparent 22px
+      );
+    }
+    .bg-floor-dark {
+      background-color: #6B5B4D;
+      background-image:
+        linear-gradient(rgba(250, 245, 236, 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(250, 245, 236, 0.06) 1px, transparent 1px);
+      background-size: 32px 32px;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen">
+  <div class="max-w-7xl mx-auto px-4 py-5 space-y-5">
+
+    <!-- 상단 헤더 & 컨트롤 -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3.5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 class="text-base font-bold tracking-tight">구역 텍스트 표시 UI / 오브젝트 5가지 시안</h1>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+            대상: <strong>인사담당 · 사무실 · 사장실 · 휴게실</strong> / 기존 게임 베이지·난색 단색 톤 기준
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btnViewAll" onclick="setView('all')"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition">
+            5개 시안 한눈에 비교
+          </button>
+          <button id="btnViewRoom" onclick="setView('room')"
+            class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition">
+            공간 배치로 크게 보기
+          </button>
+        </div>
+      </div>
+
+      <!-- 바닥 테마 전환 & 단일 보기 탭 -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border)] text-xs">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[var(--muted-foreground)] font-semibold mr-1">바닥 배경:</span>
+          <button id="btnFloorWarehouse" onclick="setFloor('warehouse')" class="px-2.5 py-1 rounded-md border font-semibold transition">물류센터 바닥</button>
+          <button id="btnFloorWood" onclick="setFloor('wood')" class="px-2.5 py-1 rounded-md border font-semibold transition">사무실 우드 바닥</button>
+          <button id="btnFloorDark" onclick="setFloor('dark')" class="px-2.5 py-1 rounded-md border font-semibold transition">어두운 바닥</button>
+        </div>
+
+        <div id="conceptTabs" class="flex flex-wrap items-center gap-1.5"></div>
+      </div>
+    </header>
+
+    <!-- 메인 스테이지 -->
+    <main id="stage"></main>
+
+  </div>
+
+  <script>
+    const ROOMS = [
+      {
+        id: 'hr',
+        ko: '인사담당',
+        en: 'HR DESK',
+        code: 'A-01',
+        accent: '#C86D44',   // 테라코타
+        softBg: '#F4DFD4',
+        icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>`
+      },
+      {
+        id: 'office',
+        ko: '사무실',
+        en: 'OFFICE',
+        code: 'A-02',
+        accent: '#D49B35',   // 웜 머스터드
+        softBg: '#F5E9CE',
+        icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8"/><path d="M12 16v4"/></svg>`
+      },
+      {
+        id: 'ceo',
+        ko: '사장실',
+        en: 'CEO ROOM',
+        code: 'B-01',
+        accent: '#4A3728',   // 딥 에스프레소
+        softBg: '#E6D9C5',
+        icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18h18"/><path d="M5 18l2-11 5 4 5-4 2 11"/></svg>`
+      },
+      {
+        id: 'lounge',
+        ko: '휴게실',
+        en: 'LOUNGE',
+        code: 'C-01',
+        accent: '#6F825A',   // 올리브 그린
+        softBg: '#E3EAD9',
+        icon: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a4 4 0 0 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" y1="2" x2="6" y2="4"/><line x1="10" y1="2" x2="10" y2="4"/><line x1="14" y1="2" x2="14" y2="4"/></svg>`
+      }
+    ];
+
+    const CONCEPTS = [
+      {
+        id: 'stencil',
+        num: '01',
+        name: '바닥 스텐실 페인팅',
+        type: '3D 바닥 데칼 / World TMP',
+        unityTip: '바닥에 90도 눕힌 TextMeshPro + 단색 코너 스프라이트. 시야를 전혀 가리지 않아 물류센터 현장감이 최고입니다.',
+        desc: '물류창고 바닥에 페인트로 구역 이름과 코드를 직접 찍어놓은 스타일. 캐릭터나 오브젝트가 위를 지나다녀도 방해되지 않습니다.'
+      },
+      {
+        id: 'hanging',
+        num: '02',
+        name: '천장 매달린 안내판',
+        type: '3D 오브젝트 / 공중 사인',
+        unityTip: '구역 위쪽(또는 벽 상단)에 얇은 봉 2개 + 단색 보드. 미세한 흔들림(DOTween DORotate)을 주면 생동감이 삽니다.',
+        desc: '물류센터나 오피스 천장에 와이어로 매달린 간판 스타일. 좌측 컬러 띠로 인사·사무·사장·휴게 구역을 직관적으로 구분합니다.'
+      },
+      {
+        id: 'pole',
+        num: '03',
+        name: '스탠딩 입간판 (폴 사인)',
+        type: '3D 프롭 오브젝트',
+        unityTip: '구역 입구 모서리에 세우는 작은 표지판 프롭. 캐릭터 동선을 안 막으면서도 아기자기한 타이쿤 감성을 살립니다.',
+        desc: '각 구역 입구 옆에 꽂혀있는 미니 푯말 스타일. 바닥 받침대와 기둥, 말풍선형 표지판으로 캐주얼한 경영 게임 분위기에 잘 맞습니다.'
+      },
+      {
+        id: 'nameplate',
+        num: '04',
+        name: '오피스 문패 / 명찰 플레이트',
+        type: '오브젝트 / 벽·책상 명패',
+        unityTip: '방 문 위나 책상 앞면에 붙이는 단색 명판. "인사담당·사무실·사장실·휴게실" 키워드와 가장 자연스러운 오피스 톤입니다.',
+        desc: '실제 회사 사무실 문패처럼 우드 브라운 프레임 안에 베이지 명판과 작은 나사(리벳) 디테일을 넣은 깔끔한 오피스 스타일입니다.'
+      },
+      {
+        id: 'floating',
+        num: '05',
+        name: '플로팅 알약 배지 UI',
+        type: 'World-Space Canvas + Billboard',
+        unityTip: '이미 프로젝트에 있는 Billboard.cs + 둥근 단색 Image. 모바일 작은 화면에서도 글씨 가독성이 가장 뛰어납니다.',
+        desc: '구역 위에 둥실 떠서 항상 카메라를 바라보는 플랫 베이지 말풍선 태그. 가독성 최우선이며 기존 UI와 톤앤매너가 100% 일치합니다.'
+      }
+    ];
+
+    const state = {
+      view: 'all',        // 'all' | 'room'
+      activeId: 'nameplate',
+      floor: 'warehouse'  // 'warehouse' | 'wood' | 'dark'
+    };
+
+    function floorClass() {
+      if (state.floor === 'wood') return 'bg-floor-wood';
+      if (state.floor === 'dark') return 'bg-floor-dark';
+      return 'bg-floor-warehouse';
+    }
+
+    // --------------------------------------------------------
+    // 5가지 시안 렌더러
+    // --------------------------------------------------------
+
+    // 01. 바닥 스텐실 페인팅
+    function renderStencil(r) {
+      const isDark = state.floor === 'dark';
+      const ink = isDark ? 'rgba(250, 245, 236, 0.85)' : 'rgba(74, 55, 40, 0.78)';
+      const borderCol = isDark ? 'rgba(250, 245, 236, 0.35)' : 'rgba(74, 55, 40, 0.32)';
+      return `
+        <div class="game-ui floor-stencil inline-flex flex-col items-center px-5 py-3 rounded-lg relative"
+          style="border: 2px dashed ${borderCol}; background: ${isDark ? 'rgba(250,245,236,0.05)' : 'rgba(74,55,40,0.04)'};">
+          <!-- 코너 브래킷 -->
+          <span class="absolute -top-[2px] -left-[2px] w-3 h-3 border-t-[3px] border-l-[3px]" style="border-color:${r.accent}"></span>
+          <span class="absolute -top-[2px] -right-[2px] w-3 h-3 border-t-[3px] border-r-[3px]" style="border-color:${r.accent}"></span>
+          <span class="absolute -bottom-[2px] -left-[2px] w-3 h-3 border-b-[3px] border-l-[3px]" style="border-color:${r.accent}"></span>
+          <span class="absolute -bottom-[2px] -right-[2px] w-3 h-3 border-b-[3px] border-r-[3px]" style="border-color:${r.accent}"></span>
+
+          <div class="flex items-center gap-1.5 text-[10px] font-black tracking-widest mono-num" style="color:${r.accent}">
+            <span>${r.code}</span>
+            <span>·</span>
+            <span>${r.en}</span>
+          </div>
+          <div class="flex items-center gap-1.5 mt-0.5 font-black text-lg tracking-wider" style="color:${ink}">
+            <span style="color:${r.accent}">${r.icon}</span>
+            <span>${r.ko}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    // 02. 천장 매달린 안내판
+    function renderHanging(r) {
+      return `
+        <div class="game-ui flex flex-col items-center">
+          <!-- 천장 와이어 2줄 -->
+          <div class="w-24 flex justify-between px-3">
+            <div class="w-[2.5px] h-5 bg-[#4A3728] relative">
+              <span class="absolute -bottom-1 -left-[2.5px] w-[7px] h-[7px] rounded-full bg-[#E6B645] border border-[#4A3728]"></span>
+            </div>
+            <div class="w-[2.5px] h-5 bg-[#4A3728] relative">
+              <span class="absolute -bottom-1 -left-[2.5px] w-[7px] h-[7px] rounded-full bg-[#E6B645] border border-[#4A3728]"></span>
+            </div>
+          </div>
+
+          <!-- 매달린 단색 보드 -->
+          <div class="swing-sign flex items-stretch rounded-lg bg-[#FAF5EC] border-[2.5px] border-[#4A3728] overflow-hidden"
+            style="box-shadow: 0 5px 0 #3D2D20, 0 10px 14px rgba(42,30,20,0.22);">
+            <!-- 좌측 컬러 포인트 바 -->
+            <div class="w-2.5 shrink-0" style="background:${r.accent}"></div>
+            <div class="px-3.5 py-2 flex items-center gap-2 text-[#4A3728]">
+              <div class="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
+                style="background:${r.softBg}; color:${r.accent};">
+                ${r.icon}
+              </div>
+              <div class="leading-tight pr-1">
+                <div class="text-sm font-black tracking-tight">${r.ko}</div>
+                <div class="mono-num text-[9px] font-bold text-[#8A7058] tracking-wider">${r.en}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // 03. 스탠딩 입간판 (폴 사인)
+    function renderPole(r) {
+      return `
+        <div class="game-ui flex flex-col items-center">
+          <!-- 상단 푯말 본체 -->
+          <div class="relative flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#FAF5EC] border-[2.5px] border-[#4A3728] text-[#4A3728] z-10"
+            style="box-shadow: 0 4px 0 #4A3728;">
+            <span class="w-6 h-6 rounded-full flex items-center justify-center text-[#FAF5EC] shrink-0"
+              style="background:${r.accent};">
+              ${r.icon}
+            </span>
+            <span class="text-sm font-black tracking-tight whitespace-nowrap">${r.ko}</span>
+          </div>
+
+          <!-- 기둥 -->
+          <div class="w-[6px] h-7 bg-[#6E5641] border-x-[2px] border-[#3D2D20] -mt-0.5 z-[5]"></div>
+
+          <!-- 바닥 받침대 + 그림자 -->
+          <div class="w-10 h-3 rounded-full bg-[#4A3728] -mt-1 relative"
+            style="box-shadow: 0 3px 0 rgba(42,30,20,0.28);">
+            <div class="w-5 h-1 rounded-full bg-[#8C735B] mx-auto mt-0.5 opacity-60"></div>
+          </div>
+        </div>
+      `;
+    }
+
+    // 04. 오피스 문패 / 명찰 플레이트
+    function renderNameplate(r) {
+      return `
+        <div class="game-ui inline-block p-[4px] rounded-xl bg-[#5C4430] border-[2px] border-[#35261B]"
+          style="box-shadow: 0 5px 0 #35261B, 0 10px 14px rgba(42,30,20,0.22);">
+          <div class="relative rounded-lg bg-[#FAF5EC] border border-[#C7B293] px-4 py-2 flex items-center gap-2.5 text-[#4A3728]">
+            <!-- 좌우 미니 리벳(나사) -->
+            <span class="absolute left-1.5 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#C7B293] border border-[#8A7058]"></span>
+            <span class="absolute right-1.5 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#C7B293] border border-[#8A7058]"></span>
+
+            <!-- 아이콘 뱃지 -->
+            <div class="ml-1.5 w-7 h-7 rounded-md border-[1.5px] border-[#4A3728] flex items-center justify-center text-[#FAF5EC] shrink-0"
+              style="background:${r.accent};">
+              ${r.icon}
+            </div>
+
+            <!-- 텍스트 -->
+            <div class="mr-1.5 leading-tight">
+              <div class="text-sm font-black tracking-tight">${r.ko}</div>
+              <div class="flex items-center gap-1 mt-0.5">
+                <span class="w-1.5 h-1.5 rounded-full inline-block" style="background:${r.accent}"></span>
+                <span class="mono-num text-[9px] font-bold text-[#8A7058] tracking-wider">${r.en}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // 05. 월드스페이스 플로팅 알약 배지 UI
+    function renderFloating(r) {
+      return `
+        <div class="game-ui flex flex-col items-center">
+          <div class="bob-badge flex flex-col items-center">
+            <div class="flex items-center gap-2 pl-2 pr-3.5 py-1.5 rounded-full bg-[#FAF5EC] border-[2.5px] border-[#4A3728] text-[#4A3728]"
+              style="box-shadow: 0 4px 0 #4A3728;">
+              <span class="w-6 h-6 rounded-full flex items-center justify-center text-[#FAF5EC] shrink-0"
+                style="background:${r.accent};">
+                ${r.icon}
+              </span>
+              <span class="text-sm font-black tracking-tight whitespace-nowrap">${r.ko}</span>
+            </div>
+            <!-- 말풍선 포인터 삼각형 -->
+            <div class="w-0 h-0 -mt-[1px]"
+              style="border-left: 7px solid transparent; border-right: 7px solid transparent; border-top: 8px solid #4A3728;">
+            </div>
+          </div>
+          <!-- 바닥 둥실 그림자 -->
+          <div class="w-12 h-2.5 rounded-full bg-[#35261B]/25 mt-2"></div>
+        </div>
+      `;
+    }
+
+    function renderSign(conceptId, room) {
+      switch (conceptId) {
+        case 'stencil': return renderStencil(room);
+        case 'hanging': return renderHanging(room);
+        case 'pole': return renderPole(room);
+        case 'nameplate': return renderNameplate(room);
+        case 'floating': return renderFloating(room);
+      }
+    }
+
+    function setView(v) {
+      state.view = v;
+      render();
+    }
+
+    function setFloor(f) {
+      state.floor = f;
+      render();
+    }
+
+    function setConcept(id) {
+      state.activeId = id;
+      render();
+    }
+
+    function updateButtons() {
+      const on = 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent';
+      const off = 'bg-transparent text-[var(--foreground)] border-[var(--border)] hover:bg-[var(--background)]';
+
+      document.getElementById('btnViewAll').className = `px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${state.view === 'all' ? on : off}`;
+      document.getElementById('btnViewRoom').className = `px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${state.view === 'room' ? on : off}`;
+
+      document.getElementById('btnFloorWarehouse').className = `px-2.5 py-1 rounded-md border font-semibold transition ${state.floor === 'warehouse' ? on : off}`;
+      document.getElementById('btnFloorWood').className = `px-2.5 py-1 rounded-md border font-semibold transition ${state.floor === 'wood' ? on : off}`;
+      document.getElementById('btnFloorDark').className = `px-2.5 py-1 rounded-md border font-semibold transition ${state.floor === 'dark' ? on : off}`;
+
+      const tabsEl = document.getElementById('conceptTabs');
+      if (state.view === 'room') {
+        tabsEl.style.display = 'flex';
+        tabsEl.innerHTML = CONCEPTS.map(c => `
+          <button onclick="setConcept('${c.id}')"
+            class="px-2.5 py-1 rounded-md border font-semibold transition ${state.activeId === c.id ? on : off}">
+            ${c.num}. ${c.name}
+          </button>
+        `).join('');
+      } else {
+        tabsEl.style.display = 'none';
+      }
+    }
+
+    function render() {
+      updateButtons();
+      const stage = document.getElementById('stage');
+      const fCls = floorClass();
+
+      if (state.view === 'all') {
+        stage.innerHTML = `
+          <div class="space-y-5">
+            ${CONCEPTS.map(c => `
+              <section class="bg-[var(--card)] border border-[var(--border)] rounded-2xl overflow-hidden">
+                <div class="px-4 py-3 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="mono-num text-xs font-bold px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)]">시안 ${c.num}</span>
+                    <h2 class="text-sm font-bold">${c.name}</h2>
+                    <span class="text-[11px] px-2 py-0.5 rounded font-semibold" style="background:#EFE4D2; color:#4A3728;">${c.type}</span>
+                  </div>
+                  <button onclick="state.activeId='${c.id}'; setView('room');"
+                    class="px-2.5 py-1 rounded-md text-xs font-semibold bg-[var(--background)] border border-[var(--border)] hover:opacity-80">
+                    공간 배치로 크게 보기 →
+                  </button>
+                </div>
+
+                <!-- 4개 구역 프리뷰 그리드 -->
+                <div class="${fCls} p-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 items-center justify-items-center min-h-[156px]">
+                  ${ROOMS.map(r => `
+                    <div class="flex flex-col items-center justify-center">
+                      ${renderSign(c.id, r)}
+                    </div>
+                  `).join('')}
+                </div>
+
+                <!-- 설명 & 유니티 구현 팁 -->
+                <div class="px-4 py-3 border-t border-[var(--border)] grid grid-cols-1 md:grid-cols-2 gap-2 text-xs text-[var(--muted-foreground)]">
+                  <div><strong class="text-[var(--foreground)]">특징:</strong> ${c.desc}</div>
+                  <div><strong class="text-[var(--foreground)]">Unity 구현:</strong> ${c.unityTip}</div>
+                </div>
+              </section>
+            `).join('')}
+          </div>
+        `;
+      } else {
+        const c = CONCEPTS.find(x => x.id === state.activeId);
+        stage.innerHTML = `
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <!-- 가상의 4구역 평면 배치 프리뷰 -->
+            <div class="lg:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-2xl overflow-hidden">
+              <div class="px-4 py-2.5 border-b border-[var(--border)] flex items-center justify-between text-xs">
+                <span class="font-bold">인게임 사무실 구역 배치 시뮬레이션 — ${c.num}. ${c.name}</span>
+                <span class="text-[var(--muted-foreground)]">${c.type}</span>
+              </div>
+
+              <div class="${fCls} p-6 grid grid-cols-2 gap-5 min-h-[440px]">
+                ${ROOMS.map(r => `
+                  <div class="relative rounded-2xl border-2 border-dashed p-5 flex flex-col items-center justify-center min-h-[190px]"
+                    style="border-color: ${state.floor === 'dark' ? 'rgba(250,245,236,0.22)' : 'rgba(74,55,40,0.22)'}; background: ${state.floor === 'dark' ? 'rgba(0,0,0,0.14)' : 'rgba(250,245,236,0.22)'};">
+                    <!-- 가짜 구역 가구 실루엣(책상/소파 느낌) -->
+                    <div class="pointer-events-none absolute bottom-3 right-3 w-12 h-7 rounded-md opacity-25"
+                      style="background: ${r.accent};"></div>
+                    ${renderSign(c.id, r)}
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+
+            <!-- 우측 상세 정보 -->
+            <div class="lg:col-span-4 bg-[var(--card)] border border-[var(--border)] rounded-2xl p-5 space-y-4">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="mono-num text-xs font-bold px-2 py-0.5 rounded bg-[var(--background)] border border-[var(--border)]">시안 ${c.num}</span>
+                  <span class="text-xs px-2 py-0.5 rounded font-semibold" style="background:#EFE4D2; color:#4A3728;">${c.type}</span>
+                </div>
+                <h2 class="text-lg font-bold mt-2">${c.name}</h2>
+              </div>
+
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${c.desc}</p>
+
+              <div class="rounded-xl bg-[var(--background)] border border-[var(--border)] p-3.5 space-y-1.5 text-xs">
+                <div class="font-bold">Unity 구현 팁</div>
+                <p class="text-[var(--muted-foreground)] leading-relaxed">${c.unityTip}</p>
+              </div>
+
+              <div class="pt-2 border-t border-[var(--border)] space-y-2 text-xs">
+                <div class="font-bold">구역별 난색 포인트 컬러</div>
+                <div class="grid grid-cols-2 gap-2">
+                  ${ROOMS.map(r => `
+                    <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--border)]">
+                      <span class="w-3 h-3 rounded-sm shrink-0" style="background:${r.accent}"></span>
+                      <span class="font-semibold">${r.ko}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    render();
+  </script>
+</body>
+</html>
